@@ -1,0 +1,76 @@
+name: Deploy Metafeed
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: metafeed-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      METAFEED_HOST: ${{ vars.METAFEED_HOST }}
+      METAFEED_DEPLOY_HOST: ${{ vars.METAFEED_DEPLOY_HOST }}
+      METAFEED_DEPLOY_USER: ${{ vars.METAFEED_DEPLOY_USER || 'root' }}
+      METAFEED_REGISTRY_USERNAME: ${{ github.actor }}
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.4'
+
+      - name: Install Kamal
+        run: gem install kamal --version 2.12.0 --no-document
+
+      - name: Publish and deploy
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_SSH_KNOWN_HOSTS: ${{ vars.DEPLOY_SSH_KNOWN_HOSTS }}
+          LOGIN_TOKEN: ${{ secrets.LOGIN_TOKEN }}
+          SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          KAMAL_REGISTRY_PASSWORD: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          : "${METAFEED_HOST:?Set the METAFEED_HOST repository variable}"
+          : "${METAFEED_DEPLOY_HOST:?Set the METAFEED_DEPLOY_HOST repository variable}"
+          : "${DEPLOY_SSH_KEY:?Set the DEPLOY_SSH_KEY repository secret}"
+          : "${DEPLOY_SSH_KNOWN_HOSTS:?Set the DEPLOY_SSH_KNOWN_HOSTS repository variable}"
+          : "${LOGIN_TOKEN:?Set the LOGIN_TOKEN repository secret}"
+          : "${SESSION_SECRET:?Set the SESSION_SECRET repository secret}"
+          : "${CLAUDE_CODE_OAUTH_TOKEN:?Set the CLAUDE_CODE_OAUTH_TOKEN repository secret}"
+          if (( ${#SESSION_SECRET} < 32 )); then
+            echo 'SESSION_SECRET must contain at least 32 characters.' >&2
+            exit 1
+          fi
+
+          export METAFEED_REGISTRY_IMAGE="${GITHUB_REPOSITORY,,}"
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+          eval "$(ssh-agent -s)"
+          trap 'ssh-agent -k >/dev/null' EXIT
+          printf '%s\n' "$DEPLOY_SSH_KEY" | ssh-add -
+          unset DEPLOY_SSH_KEY
+
+          # The container runs as the "node" user (uid 1000): the volume folders
+          # must belong to it, or Docker creates them owned by root.
+          ssh "${METAFEED_DEPLOY_USER:-root}@${METAFEED_DEPLOY_HOST}" \
+            'install -d -o 1000 -g 1000 /var/lib/metafeed/data /var/lib/metafeed/codex'
+
+          kamal deploy

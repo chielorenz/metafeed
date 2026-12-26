@@ -1,0 +1,47 @@
+# Deployed by .github/workflows/deploy.yml: the values come from the
+# repository's Actions variables and secrets.
+<% host = ENV.fetch("METAFEED_HOST") %>
+service: metafeed
+image: <%= ENV.fetch("METAFEED_REGISTRY_IMAGE").to_json %>
+
+servers:
+  web:
+    - <%= ENV.fetch("METAFEED_DEPLOY_HOST").to_json %>
+
+ssh:
+  user: <%= ENV.fetch("METAFEED_DEPLOY_USER", "root").to_json %>
+
+proxy:
+  ssl: true
+  host: <%= host.to_json %>
+  app_port: 3000
+  healthcheck:
+    path: /up
+
+registry:
+  server: ghcr.io
+  username: <%= ENV.fetch("METAFEED_REGISTRY_USERNAME").to_json %>
+  password:
+    - KAMAL_REGISTRY_PASSWORD
+
+builder:
+  arch: amd64
+
+env:
+  clear:
+    TZ: Europe/Rome
+    ORIGIN: <%= "https://#{host}".to_json %>
+    # Client IP from kamal-proxy (login rate limit per IP, not per proxy).
+    ADDRESS_HEADER: X-Forwarded-For
+    XFF_DEPTH: "1"
+    LLM_PROVIDER: claude
+  secret:
+    - LOGIN_TOKEN
+    - SESSION_SECRET
+    - CLAUDE_CODE_OAUTH_TOKEN
+    - HF_TOKEN
+
+# The container runs as user "node" (uid 1000): create these on the server first, see SPEC.md.
+volumes:
+  - /var/lib/metafeed/data:/data
+  - /var/lib/metafeed/codex:/home/node/.codex

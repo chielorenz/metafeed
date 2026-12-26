@@ -1,56 +1,45 @@
-# sv
+# Metafeed
 
-Everything you need to build a Svelte project, powered by [`sv`](https://github.com/sveltejs/cli).
+Metafeed is single-user webapp that collects articles from multiple sources and uses LLMs to organize and summerize them.
 
-## Creating a project
+It must offer the *usual* news reader experience with a twist: it shows a list of articles, each resource can be swiped left to mark as read, right to be marked as interesting or tapped to read it.
 
-If you're seeing this, you've probably already done this step. Congrats!
+Those marked as interesting are then read by an LLM and summerized. The summerized version can be read or listen to. It is also possible to ask the LLM other questions abount it.
 
-```sh
-# create a new project
-npx sv create my-app
-```
+A "Daily recap" section with a recap of the daily resources and a selection of the noteworthy ones, that can be read or listen to.
 
-To recreate this project with the same configuration:
+Articles are categorized by the LLMs, appropriate tags and labels are added and che be used to filter resources.
 
-```sh
-# recreate this project
-pnpm dlx sv@1.12.1 create --template minimal --types ts --no-add-ons --install pnpm metafeed
-```
+## Resources
 
-## Adding features
+RSS feed for now, the sistem is open to other sources like Facebook or Bandcamp.
 
-Add features to your project with `sv add`:
+## Authentication
 
-```sh
-npx sv add
-```
+A single token is asked in to login, no user creation is allowed and login is stored in browser cookies.
 
-For example, to add Tailwind CSS:
+## Tech
 
-```sh
-npx sv add tailwindcss
-```
+Webapp that can be installed in Android as an app. Is hosted on my private VPS.
 
-## Developing
+## LLM
 
-Once you've created a project and installed dependencies with `npm install` (or `pnpm install` or `yarn`), start a development server:
+Deve essere possibile usare Claude Code e Codex.
+
+## Sviluppo
+
+Requisiti: Node 26, pnpm, e le CLI `claude` e `codex` con login fatto (in locale usano i tuoi abbonamenti).
 
 ```sh
-npm run dev
-
-# or start the server and open the app in a new browser tab
-npm run dev -- --open
+cp .env.example .env   # poi imposta LOGIN_TOKEN e SESSION_SECRET
+pnpm install
+pnpm dev               # http://localhost:5173, entra con LOGIN_TOKEN
+pnpm check             # type check
+pnpm test              # test (Vitest, in-memory database from .env.test)
 ```
 
-## Building
+Il database è in `data/metafeed.db`. Specifiche e decisioni: [SPEC.md](SPEC.md).
 
-To create a production version of your app:
+## Deploy
 
-```sh
-npm run build
-```
-
-You can preview the production build with `npm run preview`.
-
-> To deploy your app, you may need to install an [adapter](https://svelte.dev/docs/kit/adapters) for your target environment.
+Con Kamal da GitHub Actions a ogni push su `main`, come in tens. Passi del primo setup in [SPEC.md](SPEC.md#6-deploy-con-kamal).
