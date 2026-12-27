@@ -4,14 +4,16 @@
 // next (`queue`, in order, editable) and what was played (`history`, for "back").
 // They are kept in the browser, so a reload does not lose them.
 //
-// How it sounds: the voice writes the text in pieces of a few sentences, each
-// a WAV file, played one after the other by an <audio> element, like a
-// playlist. Android Chrome goes on playing that with the screen off, with the
-// controls on the lock screen; Web Audio (even sent through an <audio>
-// element) is not "media" to it and goes silent. The next track is prepared
-// while the current one plays, so the change does not depend on a page in the
-// background.
+// How it sounds: the voice writes the text in pieces of a few sentences,
+// appended as they come to one continuous stream per track (AudioStream),
+// played by an <audio> element. Android Chrome treats it as music: it goes on
+// with the screen off, with controls in the notifications. Web Audio, and many
+// short files one after the other, were silenced with the screen off. Where
+// the stream is not supported (iPhone) the pieces play as WAV files in a row.
+// The next track is prepared while the current one plays, so the change does
+// not depend on a page in the background.
 import { sendRead } from './articles.js';
+import { AudioStream, streamSupported } from './audio-stream.js';
 import { playerLog } from './player-log.svelte.js';
 import { forSpeech, speechPieces } from './speech.js';
 import { loadVoice, loadWavEncoder } from './voice.js';
@@ -109,8 +111,8 @@ const STORAGE_KEY = 'metafeed.player';
 
 /**
  * A track turned into sound: the text fetched, then written by the voice
- * piece by piece, each piece an audio file (blob URL) ready to play. It goes
- * on by itself, ahead of the playback; `cancel` stops it and frees the files.
+ * piece by piece (samples at `sampleRate`). It goes on by itself, ahead of
+ * the playback; `cancel` stops it.
  */
 class Rendering {
 	readonly key: string;
@@ -122,8 +124,10 @@ class Rendering {
 	/** Told when the text arrives and while the voice downloads (the player's label). */
 	hooks: { ontext?: () => void; onprogress?: (share: number | null) => void } = {};
 
+	sampleRate = 0;
+
 	#abort = new AbortController();
-	#urls: string[] = [];
+	#pieces: Float32Array[] = [];
 	#error: unknown;
 	#wake: (() => void) | undefined;
 
@@ -143,7 +147,7 @@ class Rendering {
 				if (p.file === 'weights' && p.total && !p.cached) this.hooks.onprogress?.(p.loaded / p.total);
 			});
 			this.hooks.onprogress?.(null);
-			const encodeWav = await loadWavEncoder();
+			this.sampleRate = tts.sampleRate;
 			const pieces = speechPieces(forSpeech(text));
 			playerLog.add(`«${track.title}»: testo pronto, ${pieces.length} pezzi`);
 			for (const [i, piece] of pieces.entries()) {
@@ -156,7 +160,7 @@ class Rendering {
 				playerLog.add(
 					`pezzo ${i + 1}/${pieces.length} pronto: ${seconds.toFixed(1)} s di audio in ${took.toFixed(1)} s (${piece.length} caratteri)`
 				);
-				this.#urls.push(URL.createObjectURL(encodeWav(pcm, tts.sampleRate)));
+				this.#pieces.push(pcm);
 				this.#notify();
 			}
 		} catch (error) {
@@ -174,20 +178,19 @@ class Rendering {
 		wake?.();
 	}
 
-	/** The audio of piece `i`, once ready; null after the last one. */
-	async piece(i: number): Promise<string | null> {
-		while (i >= this.#urls.length) {
+	/** The samples of piece `i`, once ready; null after the last one. */
+	async piece(i: number): Promise<Float32Array | null> {
+		while (i >= this.#pieces.length) {
 			if (this.#error !== undefined) throw this.#error;
 			if (this.finished) return null;
 			await new Promise<void>((resolve) => (this.#wake = resolve));
 		}
-		return this.#urls[i];
+		return this.#pieces[i];
 	}
 
 	cancel() {
 		this.#abort.abort();
-		for (const url of this.#urls) URL.revokeObjectURL(url);
-		this.#urls = [];
+		this.#pieces = [];
 	}
 }
 
@@ -230,6 +233,8 @@ class Player {
 	#abort: AbortController | undefined;
 	#run = 0;
 	#audio: HTMLAudioElement | undefined;
+	// The current track's stream, or its WAV files: freed when it stops.
+	#urls: string[] = [];
 	// The current track's sound, and the next one's, prepared in advance.
 	#rendering: Rendering | undefined;
 	#upcoming: Rendering | undefined;
@@ -437,32 +442,58 @@ class Player {
 		void rendering.done.then(() => run === this.#run && this.#prepare());
 
 		try {
-			for (let i = 0; ; i++) {
-				const url = await rendering.piece(i);
-				if (run !== this.#run) return;
-				if (url === null) break;
+			const first = await rendering.piece(0);
+			if (run !== this.#run) return;
+			if (first) {
 				if (!this.#audio) watchAudio((this.#audio = new Audio()));
 				const audio = this.#audio;
-				audio.src = url;
-				// Paused while waiting for this piece: it is loaded, ▶ goes on.
-				if (this.status !== 'paused') {
-					try {
-						await audio.play();
-					} catch (error) {
-						playerLog.add(`play del pezzo ${i + 1} rifiutato: ${describe(error)}`);
-						throw error;
+				// Plays what `audio` has now (paused while waiting: ▶ goes on), the
+				// first time marks the start.
+				const play = async (what: string) => {
+					if (this.status !== 'paused') {
+						try {
+							await audio.play();
+						} catch (error) {
+							playerLog.add(`play rifiutato (${what}): ${describe(error)}`);
+							throw error;
+						}
 					}
-					playerLog.add(`suona il pezzo ${i + 1}`);
+					if (this.status === 'loading') {
+						this.status = 'playing';
+						this.#updateSession();
+						this.#playbackState('playing');
+						track.onstart?.();
+					}
+				};
+
+				if (streamSupported()) {
+					// One stream: the pieces are added while it plays.
+					const stream = new AudioStream();
+					this.#urls.push(stream.url);
+					audio.src = stream.url;
+					for (let i = 0, pcm: Float32Array | null = first; pcm; pcm = await rendering.piece(++i)) {
+						if (run !== this.#run) return;
+						await stream.append(pcm, rendering.sampleRate);
+						if (run !== this.#run) return;
+						playerLog.add(`pezzo ${i + 1} nel flusso`);
+						if (i === 0) await play('flusso');
+					}
+					if (run !== this.#run) return;
+					await stream.end();
+					await ended(audio, abort.signal);
+				} else {
+					// One WAV file per piece, in a row.
+					const encodeWav = await loadWavEncoder();
+					for (let i = 0, pcm: Float32Array | null = first; pcm; pcm = await rendering.piece(++i)) {
+						if (run !== this.#run) return;
+						const url = URL.createObjectURL(encodeWav(pcm, rendering.sampleRate));
+						this.#urls.push(url);
+						audio.src = url;
+						await play(`pezzo ${i + 1}`);
+						await ended(audio, abort.signal);
+					}
 				}
-				if (i === 0) {
-					this.status = 'playing';
-					this.#updateSession();
-					this.#playbackState('playing');
-					track.onstart?.();
-				}
-				await ended(audio, abort.signal);
 				if (run !== this.#run) return;
-				playerLog.add(`finito il pezzo ${i + 1}`);
 			}
 			playerLog.add(`«${track.title}»: finito`);
 			this.next();
@@ -496,6 +527,8 @@ class Player {
 		this.#fetching = false;
 		this.#rendering?.cancel();
 		this.#rendering = undefined;
+		for (const url of this.#urls) URL.revokeObjectURL(url);
+		this.#urls = [];
 		if (this.#audio) {
 			this.#audio.pause();
 			this.#audio.removeAttribute('src');

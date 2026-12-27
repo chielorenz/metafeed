@@ -1,8 +1,9 @@
 // The player with a fake voice and a fake <audio>: the pieces play in order,
 // the next track is prepared while the current one plays, pause and errors.
-import { afterAll, beforeEach, expect, test, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-const synth = vi.fn(async (text: string) => new Float32Array(text.length));
+// About 4 ms of audio per character: long enough for whole MP3 frames.
+const synth = vi.fn(async (text: string) => new Float32Array(text.length * 100));
 vi.mock('./voice.js', () => ({
 	loadVoice: async () => ({ sampleRate: 24000, synth }),
 	loadWavEncoder: async () => (pcm: Float32Array) => new Blob([String(pcm.length)])
@@ -97,4 +98,66 @@ test('a track whose text fails shows the error, or is skipped if more follow', a
 	player.enqueue(track('b', 'Breve.'));
 	void player.start(broken);
 	await vi.waitFor(() => expect(player.current?.key).toBe('b'));
+});
+
+// A MediaSource that records what is appended: the stream used where supported.
+class FakeSourceBuffer extends EventTarget {
+	mode = 'segments';
+	appended: Uint8Array[] = [];
+	appendBuffer(bytes: Uint8Array) {
+		this.appended.push(bytes);
+		setTimeout(() => this.dispatchEvent(new Event('updateend')));
+	}
+}
+class FakeMediaSource extends EventTarget {
+	static last: FakeMediaSource;
+	static isTypeSupported = (type: string) => type === 'audio/mpeg';
+	readyState = 'closed';
+	buffer = new FakeSourceBuffer();
+	constructor() {
+		super();
+		FakeMediaSource.last = this;
+		// Opens once an element uses it.
+		setTimeout(() => ((this.readyState = 'open'), this.dispatchEvent(new Event('sourceopen'))));
+	}
+	addSourceBuffer() {
+		return this.buffer;
+	}
+	endOfStream() {
+		this.readyState = 'ended';
+	}
+}
+
+describe('with the stream (Android Chrome)', () => {
+	beforeEach(() => {
+		vi.stubGlobal('MediaSource', FakeMediaSource);
+		vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:stream');
+	});
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		vi.stubGlobal('Audio', FakeAudio);
+		vi.restoreAllMocks();
+	});
+
+	test('one stream per track: the pieces are appended as MP3, played once', async () => {
+		// The player keeps one <audio> element: only what is played from now counts.
+		const audio = FakeAudio.last;
+		const before = audio.played.length;
+		void player.start(track('a'));
+		player.enqueue(track('b', 'Breve.'));
+		await vi.waitFor(() => expect(player.status).toBe('playing'));
+		const source = FakeMediaSource.last;
+		await vi.waitFor(() => expect(source.readyState).toBe('ended'));
+
+		// Both pieces in the same stream, as MP3 frames, in sequence mode.
+		expect(audio.played.slice(before)).toEqual(['blob:stream']);
+		expect(source.buffer.mode).toBe('sequence');
+		expect(source.buffer.appended.length).toBeGreaterThanOrEqual(2);
+		const bytes = source.buffer.appended.find((b) => b.length > 0)!;
+		expect([bytes[0], bytes[1] & 0xe0]).toEqual([0xff, 0xe0]); // MP3 frame sync
+
+		audio.finish();
+		await vi.waitFor(() => expect(player.current?.key).toBe('b'));
+		await vi.waitFor(() => expect(FakeMediaSource.last).not.toBe(source));
+	});
 });
