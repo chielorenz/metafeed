@@ -12,6 +12,7 @@ vi.mock('./voice.js', () => ({
 class FakeAudio extends EventTarget {
 	static last: FakeAudio;
 	src = '';
+	currentTime = 0;
 	error = null;
 	played: string[] = [];
 	paused = true;
@@ -100,64 +101,147 @@ test('a track whose text fails shows the error, or is skipped if more follow', a
 	await vi.waitFor(() => expect(player.current?.key).toBe('b'));
 });
 
-// A MediaSource that records what is appended: the stream used where supported.
+// A MediaSource that records what is appended: the stream used where
+// supported. Its clock: each append adds one second where the last one ended
+// (or where timestampOffset puts it); a cut drops the end.
 class FakeSourceBuffer extends EventTarget {
 	mode = 'segments';
 	appended: Uint8Array[] = [];
+	removed: number[] = [];
+	#end = 0;
+	#next = 0;
+	get buffered() {
+		const end = this.#end;
+		return { length: end > 0 ? 1 : 0, start: () => 0, end: () => end };
+	}
+	set timestampOffset(at: number) {
+		this.#next = at;
+	}
 	appendBuffer(bytes: Uint8Array) {
 		this.appended.push(bytes);
+		this.#end = this.#next += 1;
+		setTimeout(() => this.dispatchEvent(new Event('updateend')));
+	}
+	remove(from: number, to: number) {
+		// Only cuts of the end count (trimming the beginning keeps the end).
+		if (to === Infinity) {
+			if (from > 0) this.removed.push(from);
+			this.#end = Math.min(this.#end, from);
+		}
 		setTimeout(() => this.dispatchEvent(new Event('updateend')));
 	}
 }
 class FakeMediaSource extends EventTarget {
+	static made = 0;
 	static last: FakeMediaSource;
 	static isTypeSupported = (type: string) => type === 'audio/mpeg';
-	readyState = 'closed';
 	buffer = new FakeSourceBuffer();
 	constructor() {
 		super();
+		FakeMediaSource.made++;
 		FakeMediaSource.last = this;
 		// Opens once an element uses it.
-		setTimeout(() => ((this.readyState = 'open'), this.dispatchEvent(new Event('sourceopen'))));
+		setTimeout(() => this.dispatchEvent(new Event('sourceopen')));
 	}
 	addSourceBuffer() {
 		return this.buffer;
 	}
-	endOfStream() {
-		this.readyState = 'ended';
-	}
 }
 
 describe('with the stream (Android Chrome)', () => {
+	// The player's one <audio> element (made at its first play).
+	const audio = () => FakeAudio.last;
+	const buffer = () => FakeMediaSource.last.buffer;
+	const end = () => buffer().buffered.end();
+	// The playback gets to `at` seconds.
+	const playTo = (at: number) => {
+		audio().currentTime = at;
+		audio().dispatchEvent(new Event('timeupdate'));
+	};
+	// Until nothing more is appended (the voice is fast here).
+	const settled = async () => {
+		for (let last = -1; last !== end(); ) {
+			last = end();
+			await new Promise((resolve) => setTimeout(resolve, 30));
+		}
+	};
+
 	beforeEach(() => {
 		vi.stubGlobal('MediaSource', FakeMediaSource);
 		vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:stream');
+		if (audio()) audio().currentTime = 0;
 	});
 	afterEach(() => {
+		player.clear();
 		vi.unstubAllGlobals();
 		vi.stubGlobal('Audio', FakeAudio);
 		vi.restoreAllMocks();
 	});
 
-	test('one stream per track: the pieces are appended as MP3, played once', async () => {
-		// The player keeps one <audio> element: only what is played from now counts.
-		const audio = FakeAudio.last;
-		const before = audio.played.length;
+	test('one stream: the next track is appended after the current one and follows by itself', async () => {
+		const started = vi.fn();
 		void player.start(track('a'));
-		player.enqueue(track('b', 'Breve.'));
+		player.enqueue(track('b', 'Breve.', started));
 		await vi.waitFor(() => expect(player.status).toBe('playing'));
-		const source = FakeMediaSource.last;
-		await vi.waitFor(() => expect(source.readyState).toBe('ended'));
-
-		// Both pieces in the same stream, as MP3 frames, in sequence mode.
-		expect(audio.played.slice(before)).toEqual(['blob:stream']);
-		expect(source.buffer.mode).toBe('sequence');
-		expect(source.buffer.appended.length).toBeGreaterThanOrEqual(2);
-		const bytes = source.buffer.appended.find((b) => b.length > 0)!;
+		const made = FakeMediaSource.made;
+		const plays = audio().played.length;
+		expect(buffer().mode).toBe('sequence');
+		const bytes = buffer().appended.find((b) => b.length > 0)!;
 		expect([bytes[0], bytes[1] & 0xe0]).toEqual([0xff, 0xe0]); // MP3 frame sync
 
-		audio.finish();
-		await vi.waitFor(() => expect(player.current?.key).toBe('b'));
-		await vi.waitFor(() => expect(FakeMediaSource.last).not.toBe(source));
+		// "a" and then "b" are in the stream; "a" is still the one playing.
+		await settled();
+		expect(synth.mock.calls.at(-1)?.[0]).toBe('Breve.');
+		expect(player.current?.key).toBe('a');
+		expect(started).not.toHaveBeenCalled();
+
+		// The playback gets into "b" (its last second): it is the current one now.
+		playTo(end() - 0.5);
+		expect(player.current?.key).toBe('b');
+		expect(player.queue).toEqual([]);
+		expect(player.history.map((t) => t.key)).toEqual(['a']);
+		expect(started).toHaveBeenCalledTimes(1);
+
+		// The end of the last one: the player stops, the stream stays.
+		playTo(end());
+		expect([player.status, player.current]).toEqual(['idle', null]);
+		expect(audio().paused).toBe(true);
+		// Never another file, nor another play: one stream, playing on.
+		expect(FakeMediaSource.made).toBe(made);
+		expect(audio().played.length).toBe(plays);
+	});
+
+	test('skipping cuts what is not played yet and goes on in the same stream', async () => {
+		void player.start(track('a'));
+		player.enqueue(track('b', 'Breve.'));
+		player.enqueue(track('c', 'Altro.'));
+		await vi.waitFor(() => expect(player.status).toBe('playing'));
+		await settled();
+		const made = FakeMediaSource.made;
+
+		playTo(1.5);
+		player.next();
+		await vi.waitFor(() => expect(player.status).toBe('playing'));
+		expect(player.current?.key).toBe('b');
+		expect(buffer().removed.at(-1)).toBe(1.5);
+		expect(FakeMediaSource.made).toBe(made);
+	});
+
+	test('the track appended ahead is replaced when the queue changes', async () => {
+		void player.start(track('a'));
+		player.enqueue(track('b', 'Breve.'));
+		player.enqueue(track('c', 'Altro.'));
+		await vi.waitFor(() => expect(player.status).toBe('playing'));
+		await settled();
+		const before = synth.mock.calls.length;
+		const cuts = buffer().removed.length;
+
+		player.dequeue('b');
+		// "b" is cut from the stream, "c" written and appended in its place.
+		await settled();
+		expect(synth.mock.calls.slice(before).map(([text]) => text)).toEqual(['Altro.']);
+		expect(buffer().removed.length).toBe(cuts + 1);
+		playTo(end() - 0.5);
+		expect(player.current?.key).toBe('c');
 	});
 });

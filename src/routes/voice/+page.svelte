@@ -53,11 +53,6 @@
 	{#if wav}<a class="button" href={wav} download="voce.wav">Scarica WAV</a>{/if}
 </div>
 {#if info}<p class="muted">{info}</p>{/if}
-{#if wav}
-	<!-- One whole file, as a music app plays it: to try with the screen off
-	     against the player, which plays the text in pieces. -->
-	<audio class="whole" controls src={wav}></audio>
-{/if}
 
 <section class="log">
 	<div class="head">
@@ -78,10 +73,6 @@
 
 <style>
 	textarea {
-		width: 100%;
-	}
-
-	.whole {
 		width: 100%;
 	}
 
