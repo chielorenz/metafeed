@@ -5,15 +5,16 @@ import { addArticle, addSource } from './test-data.js';
 
 const exists = (id: number) => Boolean(getDb().prepare('SELECT 1 FROM articles WHERE id = ?').get(id));
 
-test('old read articles are deleted, unread and recent ones kept, unused tags dropped', () => {
+test('articles archived long ago are deleted; old ones still in the list, or archived lately, are kept', () => {
 	const source = addSource();
 	const old = new Date(Date.parse(retentionCutoff()) - 86_400_000).toISOString();
-	const oldRead = addArticle(source, { status: 'read', publishedAt: old, tags: ['vecchio'] });
+	const now = new Date().toISOString();
+	const archivedLongAgo = addArticle(source, { status: 'done', publishedAt: old, archivedAt: old });
 	const oldUnread = addArticle(source, { publishedAt: old });
-	const recentRead = addArticle(source, { status: 'read', publishedAt: new Date().toISOString(), tags: ['nuovo'] });
+	const oldOpened = addArticle(source, { publishedAt: old, readAt: old });
+	// Published long ago, archived today: it stays as long as any other.
+	const oldArchivedToday = addArticle(source, { status: 'done', publishedAt: old, archivedAt: now });
 
 	deleteOldArticles();
-	expect([exists(oldRead), exists(oldUnread), exists(recentRead)]).toEqual([false, true, true]);
-	const tags = (getDb().prepare('SELECT name FROM tags').all() as { name: string }[]).map((t) => t.name);
-	expect(tags).toEqual(['nuovo']);
+	expect([archivedLongAgo, oldUnread, oldOpened, oldArchivedToday].map(exists)).toEqual([false, true, true, true]);
 });

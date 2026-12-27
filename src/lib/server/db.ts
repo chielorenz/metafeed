@@ -10,6 +10,12 @@ const migrations = Object.entries(
 	.sort(([a], [b]) => a.localeCompare(b))
 	.map(([, sql]) => sql);
 
+/** SQL for "now", in the format the app stores times in (ISO, UTC). */
+export const NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
+
+/** `?, ?, ?` for an IN list of `n` values. */
+export const placeholders = (n: number) => Array(n).fill('?').join(', ');
+
 let db: DatabaseSync | undefined;
 
 export function getDb() {

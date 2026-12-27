@@ -1,129 +1,86 @@
 <script lang="ts">
-	import { listUrl, type ArticleItem, type ListQuery, type Status } from './articles.js';
-	import Icon from './Icon.svelte';
-	import { player } from './player.svelte.js';
-	import TagList from './TagList.svelte';
+	import { listUrl, originalUrl, type ArticleItem, type ListQuery } from './articles.js';
 	import { timeAgo } from './dates.js';
+	import Icon from './Icon.svelte';
+	import { player, summaryTrack } from './player.svelte.js';
+	import { Swipe } from './swipe.svelte.js';
 
 	let {
 		article,
 		query,
 		selected = false,
-		onstatus,
-		onsummary
+		onarchive,
+		onsummary,
+		onread
 	}: {
 		article: ArticleItem;
-		// Current list filters, to build tag links.
+		// Current list filters, to build the source link.
 		query: ListQuery;
 		selected?: boolean;
-		onstatus: (target: Exclude<Status, 'unread'>) => void;
+		// Archive, or put back in the list when already archived.
+		onarchive: () => void;
 		onsummary: () => void;
+		// The article was opened: link, discussion or summary listened to.
+		onread: () => void;
 	} = $props();
 
-	const summaryLabel = {
+	// The ✦ button shows the summary's state; once asked, it opens its page.
+	const summaryTitle = {
 		pending: 'Riassunto in corso…',
-		done: '✦ Riassunto',
+		done: 'Leggi il riassunto',
 		failed: 'Riassunto non riuscito'
 	};
 
-	// Listening to the summary from the list. The player is matched by the page
-	// the text comes from, so the card knows when its summary is playing.
+	// The summary page, which is also the summary's key in the player.
 	let href = $derived(`/articles/${article.id}`);
-	let mine = $derived(player.isFrom(href));
+	let mine = $derived(player.isCurrent(href) && player.active);
+	let queued = $derived(player.isQueued(href));
+	// The title opens the original; the discussion has its own icon.
+	let web = $derived(originalUrl(article));
 
-	async function listen() {
+	// Listening to the summary is reading the article.
+	const track = () => summaryTrack(article, onread);
+
+	function listen() {
 		if (mine) return player.toggle();
-		const response = await fetch(`/api/articles/${article.id}`);
-		if (!response.ok) return;
-		const { text } = (await response.json()) as { text: string };
-		void player.play(text, article.title, href);
+		void player.start(track());
 	}
 
-	// How far (px) a swipe must go to trigger the action.
-	const THRESHOLD = 90;
+	// A ready summary can always be queued (and unqueued), playing or not.
+	function toggleQueue() {
+		if (queued) player.dequeue(href);
+		else player.enqueue(track());
+	}
 
-	let dx = $state(0);
+	// Whether the excerpt is cut at two lines (only then it opens), and open.
+	let clamped = $state(false);
+	let expanded = $state(false);
+
+	function measure(element: HTMLElement) {
+		const check = () => {
+			if (!expanded) clamped = element.scrollHeight > element.clientHeight + 1;
+		};
+		const observer = new ResizeObserver(check);
+		observer.observe(element);
+		return () => observer.disconnect();
+	}
+
 	// The image URL that failed to load (the component may show another article later).
 	let brokenImage = $state<string | null>(null);
-	let dragging = $state(false);
 
-	let start: { x: number; y: number; id: number } | null = null;
-	let swiping = false;
-	let suppressClick = false;
-
-	function onpointerdown(event: PointerEvent) {
-		// Swipe is for touch and pen; desktop uses buttons and keyboard.
-		if (event.pointerType === 'mouse') return;
-		start = { x: event.clientX, y: event.clientY, id: event.pointerId };
-		swiping = false;
-	}
-
-	function onpointermove(event: PointerEvent) {
-		if (!start || event.pointerId !== start.id) return;
-		const x = event.clientX - start.x;
-		const y = event.clientY - start.y;
-
-		if (!swiping) {
-			if (Math.abs(x) < 10) return;
-			// Mostly vertical: it's a scroll, not a swipe.
-			if (Math.abs(y) > Math.abs(x)) {
-				start = null;
-				return;
-			}
-			swiping = true;
-			dragging = true;
-			(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-		}
-		dx = x;
-	}
-
-	function onpointerup() {
-		start = null;
-		if (!swiping) return;
-		swiping = false;
-		dragging = false;
-		suppressClick = true;
-
-		if (Math.abs(dx) < THRESHOLD) {
-			dx = 0;
-			return;
-		}
-		// Fly out showing the label underneath, then act: a card that leaves
-		// the list (read) must finish its exit first, or the label is never seen.
-		const left = dx < 0;
-		dx = Math.sign(dx) * window.innerWidth;
-		setTimeout(() => {
-			if (left) onstatus('read');
-			else onsummary();
-			dx = 0;
-		}, 250);
-	}
-
-	function onpointercancel() {
-		start = null;
-		swiping = false;
-		dragging = false;
-		dx = 0;
-	}
-
-	// After a swipe, the click that follows must not open any link.
-	function onclickcapture(event: MouseEvent) {
-		if (suppressClick) {
-			event.preventDefault();
-			event.stopPropagation();
-			suppressClick = false;
-		}
-	}
+	// Left archives, right asks for the summary, at once on release: an archived
+	// card becomes its "Annulla" row in place; after "Riassumi" it slides back.
+	const swipe = new Swipe({ threshold: 90, left: () => onarchive(), right: () => onsummary() });
 </script>
 
 <div class="swipe">
-	{#if dx !== 0}
+	{#if swipe.dx !== 0}
 		<!-- What the swipe does, starting from the edge being uncovered; full
 		     strength once releasing would trigger it. -->
-		<div class={['behind', dx < 0 ? 'to-left' : 'to-right', { armed: Math.abs(dx) >= THRESHOLD }]}>
-			{#if dx < 0}
-				<span>{article.status === 'read' ? 'Da leggere' : 'Letto'}</span>
-				<Icon name="check" size={20} />
+		<div class={['behind', swipe.dx < 0 ? 'to-left' : 'to-right', { armed: swipe.armed }]}>
+			{#if swipe.dx < 0}
+				<span>{article.status === 'done' ? 'Rimetti in lista' : 'Archivia'}</span>
+				<Icon name="archive" size={20} />
 			{:else}
 				<Icon name="sparkle" size={20} />
 				<span>{article.summary_status ? 'Riassunto già chiesto' : 'Riassumi'}</span>
@@ -132,63 +89,73 @@
 	{/if}
 
 	<div
-		class={['card', article.status, { selected, dragging }]}
-		style:transform={dx ? `translateX(${dx}px)` : undefined}
+		class={['card', { read: article.read_at, selected, dragging: swipe.dragging }]}
+		style:transform={swipe.dx ? `translateX(${swipe.dx}px)` : undefined}
 		role="group"
 		aria-label={article.title}
-		{onpointerdown}
-		{onpointermove}
-		{onpointerup}
-		{onpointercancel}
-		{onclickcapture}
+		onpointerdown={swipe.onpointerdown}
+		onpointermove={swipe.onpointermove}
+		onpointerup={swipe.onpointerup}
+		onpointercancel={swipe.onpointercancel}
+		onclickcapture={swipe.onclickcapture}
 	>
-		<div class="top">
-			<span class="dot"></span>
-			<a class="source" href={listUrl(query, { source: article.source_id })} draggable="false" title="Solo questa fonte"
-				>{article.source}</a
-			>
-			<span class="time">· <time datetime={article.published_at}>{timeAgo(article.published_at)}</time></span>
-			{#if article.summary_status}
-				<a class={['summary', article.summary_status]} {href} draggable="false">
-					{summaryLabel[article.summary_status]}
-				</a>
-			{/if}
-			{#if article.summary_status === 'done'}
-				<button
-					class={['icon-button', 'play', { on: mine }]}
-					title={mine && player.status === 'playing' ? 'Pausa' : 'Ascolta il riassunto'}
-					onclick={listen}
-					><Icon name={mine && player.status === 'playing' ? 'pause' : 'play'} size={14} /></button
-				>
-			{/if}
-			<span class="actions">
-				<button
-					class="icon-button"
-					title={article.summary_status ? 'Riassunto già chiesto' : 'Riassumi (s)'}
-					disabled={Boolean(article.summary_status)}
-					onclick={onsummary}><Icon name="sparkle" size={16} /></button
-				>
-				<button
-					class="icon-button"
-					title={article.status === 'read' ? 'Segna da leggere (e)' : 'Segna come letto (e)'}
-					aria-pressed={article.status === 'read'}
-					onclick={() => onstatus('read')}><Icon name="check" size={16} /></button
-				>
-			</span>
-			{#if article.url}
-				<a
-					class="icon-button"
-					href={article.url}
-					target="_blank"
-					rel="noopener noreferrer"
-					title="Apri l'originale (o)"
-					draggable="false"><Icon name="external" size={16} /></a
-				>
-			{/if}
-		</div>
-
-		<div class="body">
-			<a class="title" {href} draggable="false">{article.title}</a>
+		<!-- Text on the left, thumbnail on the right from the top of the card;
+		     the actions are on the last row. -->
+		<div class="main">
+			<div class="text">
+				<div class="meta">
+					<a
+						class="source"
+						href={listUrl(query, { source: article.source_id })}
+						draggable="false"
+						title="Solo questa fonte">{article.source}</a
+					>
+					<span class="time">· <time datetime={article.published_at}>{timeAgo(article.published_at)}</time></span>
+					{#if article.summary_status === 'done'}
+						<button
+							class={['icon-button', 'play', { on: mine }]}
+							title={mine && player.status === 'playing' ? 'Pausa' : 'Ascolta il riassunto'}
+							onclick={listen}
+							><Icon name={mine && player.status === 'playing' ? 'pause' : 'play'} size={14} /></button
+						>
+						{#if !player.isCurrent(href)}
+							<button
+								class={['icon-button', 'play', { on: queued }]}
+								title={queued ? 'Togli dalla coda' : 'Ascolta dopo (aggiungi alla coda)'}
+								onclick={toggleQueue}><Icon name={queued ? 'queued' : 'queue'} size={15} /></button
+							>
+						{/if}
+					{/if}
+				</div>
+				<!-- The title goes to the web; the app's own page is the summary,
+				     linked from its label above. -->
+				{#if web}
+					<a
+						class="title"
+						href={web}
+						target="_blank"
+						rel="noopener noreferrer"
+						draggable="false"
+						onclick={onread}>{article.title}</a
+					>
+				{:else}
+					<a class="title" {href} draggable="false" onclick={onread}>{article.title}</a>
+				{/if}
+				{#if article.excerpt}
+					<!-- Two lines; when it is cut, a tap opens and closes the rest. -->
+					{#if clamped || expanded}
+						<button
+							class={['excerpt', 'more', { expanded }]}
+							aria-expanded={expanded}
+							title={expanded ? 'Mostra meno' : 'Mostra tutto'}
+							onclick={() => (expanded = !expanded)}
+							{@attach measure}>{article.excerpt}</button
+						>
+					{:else}
+						<p class="excerpt" {@attach measure}>{article.excerpt}</p>
+					{/if}
+				{/if}
+			</div>
 			{#if article.image_url && article.image_url !== brokenImage}
 				<img
 					src={article.image_url}
@@ -201,7 +168,43 @@
 			{/if}
 		</div>
 
-		<TagList tags={article.tags} {query} limit={3} />
+		<div class="foot">
+			<!-- Always visible: the swipes are shortcuts for the same buttons. Archive
+			     is always last, in the same place on every card. ✦ asks for the
+			     summary, then shows its state and opens it. -->
+			<span class="actions">
+				{#if article.comments_url}
+					<a
+						class="icon-button"
+						href={article.comments_url}
+						target="_blank"
+						rel="noopener noreferrer"
+						title="Apri la discussione (o)"
+						draggable="false"
+						onclick={onread}><Icon name="comment" size={18} /></a
+					>
+				{/if}
+				{#if article.summary_status}
+					<a
+						class={['icon-button', 'ai', article.summary_status]}
+						{href}
+						title={summaryTitle[article.summary_status]}
+						draggable="false"
+						onclick={onread}><Icon name="sparkle" size={18} /></a
+					>
+				{:else}
+					<button class="icon-button" title="Riassumi (s)" onclick={onsummary}
+						><Icon name="sparkle" size={18} /></button
+					>
+				{/if}
+				<button
+					class="icon-button"
+					title={article.status === 'done' ? 'Rimetti in lista (e)' : 'Archivia (e)'}
+					aria-pressed={article.status === 'done'}
+					onclick={onarchive}><Icon name="archive" size={18} /></button
+				>
+			</span>
+		</div>
 	</div>
 </div>
 
@@ -211,43 +214,60 @@
 		overflow: hidden;
 	}
 
+	/* Grey until releasing would act, then the action's color: green to
+	   archive, accent to summarize. */
 	.behind {
 		position: absolute;
 		inset: 0;
 		display: flex;
 		gap: 0.5rem;
 		align-items: center;
-		padding: 0 0.9rem;
+		padding: 0 1.25rem;
+		background: var(--surface);
+		color: var(--muted);
 		font-weight: 600;
-	}
-
-	.behind.to-right {
-		color: var(--on-accent);
-		background: var(--accent);
+		transition:
+			background-color 0.15s,
+			color 0.15s;
 	}
 
 	.behind.to-left {
 		justify-content: flex-end;
-		color: var(--bg);
-		background: var(--fg);
 	}
 
-	.behind > :global(*) {
-		opacity: 0.55;
-		transition: opacity 0.15s;
+	.behind :global(svg) {
+		transition: transform 0.15s;
 	}
 
-	.behind.armed > :global(*) {
-		opacity: 1;
+	.behind.armed :global(svg) {
+		transform: scale(1.2);
+	}
+
+	.behind.armed.to-left {
+		background: var(--success);
+		color: var(--on-accent);
+	}
+
+	.behind.armed.to-right {
+		background: var(--accent);
+		color: var(--on-accent);
 	}
 
 	.card {
 		position: relative;
-		padding: 1rem 1.25rem 1.1rem;
-		border-bottom: 1px solid var(--border);
+		padding: 0.9rem 1.25rem 0.6rem;
 		background: var(--bg);
 		touch-action: pan-y;
 		transition: transform 0.25s ease;
+	}
+
+	/* The card is wider than the column (for the selection and the swipe); the
+	   divider is as wide as the content. */
+	.card::after {
+		content: '';
+		position: absolute;
+		inset: auto 1.25rem 0;
+		border-bottom: 1px solid var(--border);
 	}
 
 	.card.dragging {
@@ -258,24 +278,44 @@
 		box-shadow: inset 3px 0 0 var(--accent);
 	}
 
-	.top {
+	.main {
+		display: flex;
+		gap: 1rem;
+		align-items: flex-start;
+	}
+
+	.text {
+		flex: 1;
+		min-width: 0;
+	}
+
+	.meta {
 		display: flex;
 		gap: 0.4rem;
 		align-items: center;
-		min-height: 2rem;
+		min-height: 1.5rem;
+		margin-bottom: 0.3rem;
 		font-size: 0.8rem;
 	}
 
-	.dot {
-		width: 5px;
-		height: 5px;
-		flex-shrink: 0;
-		border-radius: 50%;
-		background: var(--accent);
+	/* The actions on the right. */
+	.foot {
+		display: flex;
+		gap: 0.75rem;
+		align-items: center;
+		min-height: 2.25rem;
+		margin-top: 0.35rem;
 	}
 
-	.read .dot {
-		background: var(--faint);
+	.actions {
+		display: flex;
+		gap: 0.35rem;
+		margin-left: auto;
+		margin-right: var(--edge);
+	}
+
+	.actions .icon-button:hover {
+		color: var(--fg);
 	}
 
 	.source {
@@ -292,65 +332,64 @@
 		color: var(--muted);
 	}
 
-	.summary {
-		margin-left: 0.4rem;
-		flex-shrink: 0;
+	/* ✦ once a summary is asked: a ring turning around it while it is
+	   written, a soft background when it is ready, red when it failed. */
+	.actions .ai.pending,
+	.actions .ai.done {
 		color: var(--accent);
-		font-weight: 500;
-		text-decoration: none;
 	}
 
-	.summary.failed {
+	.actions .ai.done {
+		background: var(--accent-soft);
+	}
+
+	.actions .ai.failed {
 		color: var(--danger);
 	}
 
-	.actions {
-		display: flex;
-		margin-left: auto;
+	.ai.pending {
+		position: relative;
 	}
 
-	.play {
-		width: 1.75rem;
-		height: 1.75rem;
-		margin-left: 0.25rem;
+	.ai.pending::after {
+		content: '';
+		position: absolute;
+		inset: 3px;
+		border: 2px solid var(--accent-soft);
+		border-top-color: var(--accent);
 		border-radius: 50%;
-		background: var(--accent-soft);
-		color: var(--accent);
+		animation: spin 0.9s linear infinite;
 	}
 
-	.play.on {
-		background: var(--accent);
-		color: var(--on-accent);
+	/* Still: the ring alone says "in corso". */
+	@media (prefers-reduced-motion: reduce) {
+		.ai.pending::after {
+			animation: none;
+		}
 	}
 
-	.body {
-		display: flex;
-		gap: 1rem;
-		align-items: flex-start;
+	/* Small, to fit the meta row; accent when on (playing, queued). */
+	.play {
+		width: 1.5rem;
+		height: 1.5rem;
+		margin-left: 0.15rem;
 	}
 
 	img {
-		width: 76px;
-		height: 76px;
+		width: 72px;
+		height: 72px;
 		flex-shrink: 0;
-		margin-top: 0.3rem;
+		margin-top: 0.15rem;
 		object-fit: cover;
 		border-radius: 8px;
 		background: var(--surface);
 		-webkit-user-drag: none;
 	}
 
-	.read img {
-		opacity: 0.6;
-	}
-
 	.title {
 		display: block;
-		flex: 1;
-		min-width: 0;
-		margin-top: 0.15rem;
 		color: var(--fg);
-		font-size: 1.3rem;
+		font-size: 1.15rem;
 		font-weight: 500;
 		line-height: 1.3;
 		letter-spacing: -0.01em;
@@ -358,29 +397,48 @@
 		-webkit-user-drag: none;
 	}
 
-	.read .title {
+	/* Read but still in the list: dimmed, the actions stay at full strength. */
+	.read .main {
+		opacity: 0.5;
+	}
+
+	.excerpt {
+		display: -webkit-box;
+		width: 100%;
+		overflow: hidden;
+		margin: 0.3rem 0 0;
 		color: var(--muted);
+		font-size: 0.9rem;
+		line-height: 1.45;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+	}
+
+	/* A button that looks like the text; the cut ends with "…". */
+	button.excerpt {
+		min-height: 0;
+		padding: 0;
+		border: none;
+		border-radius: 0;
+		background: none;
+		font-weight: 400;
+		text-align: left;
+		cursor: pointer;
+	}
+
+	.excerpt.expanded {
+		display: block;
+		-webkit-line-clamp: unset;
+		line-clamp: unset;
+	}
+
+	button.excerpt:hover {
+		color: var(--fg);
 	}
 
 	.icon-button[aria-pressed='true'] {
 		color: var(--accent);
 	}
 
-	/* Touch screens swipe for read and summary; the buttons are for the mouse. */
-	@media (hover: none) {
-		.actions {
-			visibility: hidden;
-		}
-	}
-
-	@media (hover: hover) {
-		.actions {
-			opacity: 0;
-		}
-
-		.card:hover .actions,
-		.card.selected .actions {
-			opacity: 1;
-		}
-	}
 </style>

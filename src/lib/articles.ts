@@ -1,30 +1,80 @@
 // Types and helpers shared by server and browser.
 
-export const STATUSES = ['unread', 'read'] as const;
+// In the list or archived ("done"). Reading is separate: see read_at.
+export const STATUSES = ['inbox', 'done'] as const;
 export type Status = (typeof STATUSES)[number];
-
-export type Tag = { id: number; name: string };
 
 export type ArticleItem = {
 	id: number;
 	title: string;
 	url: string | null;
+	// Discussion page on the source site (Hacker News, Macchina Zero...).
+	comments_url: string | null;
 	image_url: string | null;
+	// Start of the feed text, as plain text ('' when the feed has none).
+	excerpt: string;
 	published_at: string;
 	status: Status;
+	// When it was opened (link, summary page, summary listened to): it stays
+	// in the list, dimmed, until archived.
+	read_at: string | null;
+	// When it was archived (status 'done'): the archive's order.
+	archived_at: string | null;
 	source: string;
 	source_id: number;
-	tags: Tag[];
 	summary_status: 'pending' | 'done' | 'failed' | null;
 };
 
 export type ListQuery = {
 	status: Status;
-	tag: number | null;
+	// Words searched in title, feed text and summary.
+	q: string | null;
 	source: number | null;
 };
 
 export const PAGE_SIZE = 30;
+
+type ArticleChange = { status: Status } | { read: true } | { summary: true };
+
+/** Changes an article on the server; returns its updated copy. */
+export async function postArticle(id: number, change: ArticleChange, init: RequestInit = {}) {
+	const response = await fetch(`/api/articles/${id}`, {
+		...init,
+		method: 'POST',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify(change)
+	});
+	if (!response.ok) throw new Error(`HTTP ${response.status}`);
+	return (await response.json()) as ArticleItem;
+}
+
+// Tells the server an article was opened. keepalive: the request survives the
+// page going to the background when the link opens in another tab or app.
+export function sendRead(id: number) {
+	postArticle(id, { read: true }, { keepalive: true }).catch(() => {});
+}
+
+type Links = Pick<ArticleItem, 'url' | 'comments_url'>;
+
+// What the "o" shortcut opens: the discussion when the feed has one (from
+// there the original link is one click away), else the original.
+export function webUrl(article: Links) {
+	return article.comments_url ?? article.url;
+}
+
+// What a title opens: the original, else the discussion.
+export function originalUrl(article: Links) {
+	return article.url ?? article.comments_url;
+}
+
+/** Ids from "1,2,3" (query string, form field): positive integers only, at most `max`. */
+export function parseIds(text: string | null, max = 100) {
+	return (text ?? '')
+		.split(',')
+		.map(Number)
+		.filter((n) => Number.isInteger(n) && n > 0)
+		.slice(0, max);
+}
 
 export function parseListQuery(params: URLSearchParams): ListQuery {
 	const id = (name: string) => {
@@ -32,8 +82,8 @@ export function parseListQuery(params: URLSearchParams): ListQuery {
 		return Number.isInteger(n) && n > 0 ? n : null;
 	};
 	return {
-		status: params.get('status') === 'read' ? 'read' : 'unread',
-		tag: id('tag'),
+		status: params.get('status') === 'done' ? 'done' : 'inbox',
+		q: params.get('q')?.trim().slice(0, 200) || null,
 		source: id('source')
 	};
 }
@@ -41,8 +91,8 @@ export function parseListQuery(params: URLSearchParams): ListQuery {
 // Search params of a list (defaults left out).
 export function listParams(query: ListQuery) {
 	const params = new URLSearchParams();
-	if (query.status !== 'unread') params.set('status', query.status);
-	if (query.tag) params.set('tag', String(query.tag));
+	if (query.status !== 'inbox') params.set('status', query.status);
+	if (query.q) params.set('q', query.q);
 	if (query.source) params.set('source', String(query.source));
 	return params;
 }

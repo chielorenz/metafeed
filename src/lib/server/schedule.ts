@@ -1,23 +1,19 @@
-import { RECAP_TIME } from '$app/env/private';
+import { RECAP_TIMES } from '$app/env/private';
 import { localDate } from '../dates.js';
 import { fetchDue } from './feeds/fetch.js';
 import { runJobs } from './jobs.js';
 import { backupDatabase, deleteOldArticles } from './maintenance.js';
-import { hasRecap, requestRecap } from './recap.js';
-import { scheduleTagging } from './tags.js';
+import { scheduleRecap } from './recap.js';
 
+const recapTimes = RECAP_TIMES.split(',');
 let lastDaily = '';
 
 async function tick() {
 	try {
 		await fetchDue();
-		scheduleTagging();
+		scheduleRecap(recapTimes);
 
-		const now = new Date();
-		const today = localDate(now);
-		const time = now.toTimeString().slice(0, 5);
-		if (time >= RECAP_TIME && !hasRecap(today)) requestRecap(today);
-
+		const today = localDate();
 		if (lastDaily !== today) {
 			lastDaily = today;
 			deleteOldArticles();

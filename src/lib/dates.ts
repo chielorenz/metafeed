@@ -6,21 +6,6 @@ export function localDate(date = new Date()) {
 	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
-// Start and end (exclusive) of a local day, as Date objects.
-export function dayRange(day: string) {
-	const [y, m, d] = day.split('-').map(Number);
-	return { start: new Date(y, m - 1, d), end: new Date(y, m - 1, d + 1) };
-}
-
-export function isDay(value: string) {
-	return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value));
-}
-
-export function formatDay(day: string) {
-	const { start } = dayRange(day);
-	return start.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });
-}
-
 const relative = new Intl.RelativeTimeFormat('it', { numeric: 'auto' });
 
 // "5 minuti fa", "ieri", or "12 giu" for older dates.
@@ -32,4 +17,19 @@ export function timeAgo(iso: string, now = Date.now()) {
 	if (abs < 86400) return relative.format(Math.round(seconds / 3600), 'hour');
 	if (abs < 7 * 86400) return relative.format(Math.round(seconds / 86400), 'day');
 	return new Date(iso).toLocaleDateString('it-IT', { day: 'numeric', month: 'short' });
+}
+
+// "alle 14:30" today, "ieri alle 14:30", else "26 dic alle 14:30" (local time).
+export function atTime(iso: string, now = new Date()) {
+	const date = new Date(iso);
+	const time = date.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+	const yesterday = new Date(now);
+	yesterday.setDate(now.getDate() - 1);
+	const day =
+		localDate(date) === localDate(now)
+			? ''
+			: localDate(date) === localDate(yesterday)
+				? 'ieri '
+				: `${date.toLocaleDateString('it-IT', { day: 'numeric', month: 'short' })} `;
+	return `${day}alle ${time}`;
 }

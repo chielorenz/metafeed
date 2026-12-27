@@ -1,11 +1,43 @@
-// Generates the app icons (PNG) without dependencies: node scripts/make-icons.ts
-// Design: accent (purple) square, three white "feed" bars and a dot. The drawing stays in
-// the central 60%, so the same image works as a maskable icon.
+// Generates the app icons without dependencies: node scripts/make-icons.ts
+// Design: the header logo (the RSS sign: a dot and two arcs) in white on an
+// accent (purple) square. The drawing stays in the central 60%, so the same
+// image works as a maskable icon (Android cuts it to a circle or a squircle).
 import { writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 
-const BG = [0x60, 0x3d, 0xb5]; // --accent #603db5
+const ACCENT = '#603db5'; // --accent (light theme)
+const BG = [0x60, 0x3d, 0xb5];
 const FG = [0xff, 0xff, 0xff];
+
+// The logo in the 24×24 grid of Icon.svelte ("rss"): arcs centered on the
+// bottom-left corner (4, 20), from straight up to straight right.
+const CORNER = { x: 4, y: 20 };
+const ARCS = [9, 16];
+const DOT = { x: 5, y: 19, r: 1.9 };
+// Thicker than the 1.6 of the header: icons are seen small.
+const STROKE = 2.6;
+
+// Grid units to icon units (0..1): the logo's box (about 3..21) centered,
+// 52% of the icon wide.
+const SCALE = 0.52 / 18;
+const toIcon = (p: number) => 0.5 + (p - 12) * SCALE;
+
+function inLogo(u: number, v: number) {
+	// Back to grid units.
+	const x = 12 + (u - 0.5) / SCALE;
+	const y = 12 + (v - 0.5) / SCALE;
+	if ((x - DOT.x) ** 2 + (y - DOT.y) ** 2 <= DOT.r ** 2) return true;
+	const dx = x - CORNER.x;
+	const dy = CORNER.y - y;
+	const distance = Math.hypot(dx, dy);
+	for (const r of ARCS) {
+		const half = STROKE / 2;
+		// The quarter ring, and the round caps at both ends.
+		if (dx >= 0 && dy >= 0 && Math.abs(distance - r) <= half) return true;
+		if (Math.hypot(dx, dy - r) <= half || Math.hypot(dx - r, dy) <= half) return true;
+	}
+	return false;
+}
 
 function crc32(buf: Buffer) {
 	let c = ~0;
@@ -25,25 +57,25 @@ function chunk(type: string, data: Buffer) {
 	return Buffer.concat([length, body, crc]);
 }
 
+// Full-bleed square (the launcher applies its own mask), 4×4 samples per
+// pixel for smooth curves.
 function png(size: number) {
-	// Shapes in units of the icon size (0..1).
-	const bars = [
-		{ x: 0.2, y: 0.28, w: 0.6, h: 0.09 },
-		{ x: 0.2, y: 0.455, w: 0.45, h: 0.09 },
-		{ x: 0.2, y: 0.63, w: 0.3, h: 0.09 }
-	];
-	const dot = { x: 0.72, y: 0.675, r: 0.075 };
-
+	const samples = 4;
 	const rows: Buffer[] = [];
 	for (let y = 0; y < size; y++) {
 		const row = Buffer.alloc(1 + size * 3);
 		for (let x = 0; x < size; x++) {
-			const u = (x + 0.5) / size;
-			const v = (y + 0.5) / size;
-			const inBar = bars.some((b) => u >= b.x && u <= b.x + b.w && v >= b.y && v <= b.y + b.h);
-			const inDot = (u - dot.x) ** 2 + (v - dot.y) ** 2 <= dot.r ** 2;
-			const color = inBar || inDot ? FG : BG;
-			row.set(color, 1 + x * 3);
+			let hits = 0;
+			for (let sy = 0; sy < samples; sy++) {
+				for (let sx = 0; sx < samples; sx++) {
+					if (inLogo((x + (sx + 0.5) / samples) / size, (y + (sy + 0.5) / samples) / size)) hits++;
+				}
+			}
+			const a = hits / samples ** 2;
+			row.set(
+				BG.map((bg, i) => Math.round(bg + (FG[i] - bg) * a)),
+				1 + x * 3
+			);
 		}
 		rows.push(row);
 	}
@@ -65,11 +97,19 @@ for (const size of [180, 192, 512]) {
 	writeFileSync(new URL(`../static/icons/icon-${size}.png`, import.meta.url), png(size));
 }
 
+// The favicon: the same drawing as vector, on a rounded square.
+const n = (p: number) => Math.round(toIcon(p) * 1000) / 10;
+const radius = (r: number) => Math.round(r * SCALE * 1000) / 10;
+const arc = (r: number) =>
+	`M${n(CORNER.x)} ${n(CORNER.y - r)}A${radius(r)} ${radius(r)} 0 0 1 ${n(CORNER.x + r)} ${n(CORNER.y)}`;
 writeFileSync(
 	new URL('../static/icons/icon.svg', import.meta.url),
 	`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-<rect width="100" height="100" rx="22" fill="#2563eb"/>
-<g fill="#fff"><rect x="20" y="28" width="60" height="9"/><rect x="20" y="45.5" width="45" height="9"/><rect x="20" y="63" width="30" height="9"/><circle cx="72" cy="67.5" r="7.5"/></g>
+<rect width="100" height="100" rx="22" fill="${ACCENT}"/>
+<g fill="none" stroke="#fff" stroke-width="${radius(STROKE)}" stroke-linecap="round">
+<path d="${ARCS.map(arc).join('')}"/>
+</g>
+<circle cx="${n(DOT.x)}" cy="${n(DOT.y)}" r="${radius(DOT.r)}" fill="#fff"/>
 </svg>
 `
 );

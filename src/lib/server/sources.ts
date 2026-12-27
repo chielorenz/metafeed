@@ -17,23 +17,19 @@ export function listSources() {
 		.prepare(
 			`SELECT s.id, s.url, s.title, s.enabled, s.last_fetched_at, s.error,
 				(SELECT count(*) FROM articles a WHERE a.source_id = s.id) AS articles,
-				(SELECT count(*) FROM articles a WHERE a.source_id = s.id AND a.status = 'unread') AS unread
+				(SELECT count(*) FROM articles a WHERE a.source_id = s.id AND a.status = 'inbox' AND a.read_at IS NULL) AS unread
 			FROM sources s
 			ORDER BY lower(coalesce(s.title, s.url))`
 		)
 		.all() as Source[];
 }
 
-export function countSources() {
-	return (getDb().prepare('SELECT count(*) AS n FROM sources').get() as { n: number }).n;
-}
-
-export function getSourceName(id: number | null) {
-	if (!id) return null;
-	const row = getDb().prepare('SELECT coalesce(title, url) AS name FROM sources WHERE id = ?').get(id) as
-		| { name: string }
-		| undefined;
-	return row?.name ?? null;
+// The sources to filter the list by, by name (disabled ones too: their
+// articles are still there).
+export function sourceOptions() {
+	return getDb()
+		.prepare('SELECT id, coalesce(title, url) AS name FROM sources ORDER BY lower(name)')
+		.all() as { id: number; name: string }[];
 }
 
 // When the feeds were last fetched (the most recent of the enabled sources).
@@ -42,6 +38,20 @@ export function lastSync() {
 		at: string | null;
 	};
 	return row.at;
+}
+
+/** A feed address as typed: the URL to add, or why it cannot be one. */
+export function checkFeedUrl(text: string): { url: string } | { error: string } {
+	let url: URL;
+	try {
+		url = new URL(text.trim());
+	} catch {
+		return { error: 'URL non valido.' };
+	}
+	if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+		return { error: "L'URL deve iniziare con http:// o https://." };
+	}
+	return { url: url.href };
 }
 
 // Id of the new source, or null if the URL is already there.

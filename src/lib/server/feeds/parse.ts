@@ -4,6 +4,8 @@
 type FeedItem = {
 	guid: string;
 	url: string | null;
+	// Discussion page (RSS <comments>), e.g. the Hacker News thread of a link.
+	commentsUrl: string | null;
 	title: string;
 	author: string | null;
 	publishedAt: string | null;
@@ -109,6 +111,15 @@ function absolute(url: string | null, base: string) {
 	}
 }
 
+// The discussion page, only when it is not the article itself: WordPress puts
+// the article's own "#respond" form in <comments>, and on Hacker News or Macchina
+// Zero a text post is its own discussion.
+function discussion(comments: string | null, url: string | null) {
+	if (!comments) return null;
+	const page = (u: string) => u.replace(/#.*$/, '');
+	return url && page(comments) === page(url) ? null : comments;
+}
+
 function imageFrom(item: string, content: string | null) {
 	for (const attrs of tags(item, 'enclosure')) {
 		if (attr(attrs, 'type')?.startsWith('image/')) return attr(attrs, 'url');
@@ -150,6 +161,7 @@ function parseItem(xml: string, isAtom: boolean, base: string): FeedItem | null 
 	return {
 		guid,
 		url,
+		commentsUrl: isAtom ? null : discussion(absolute(value(xml, 'comments'), base), url),
 		title: (rawTitle && stripTags(rawTitle)) || (content && stripTags(content).slice(0, 120)) || '(senza titolo)',
 		author: author && stripTags(author),
 		publishedAt: toIso(value(xml, 'pubDate', 'published', 'dc:date', 'updated')),

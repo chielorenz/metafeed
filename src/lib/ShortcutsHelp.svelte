@@ -4,11 +4,12 @@
 
 	const shortcuts = [
 		['j / k', 'articolo successivo / precedente'],
-		['o', "apri l'originale"],
+		['o', "apri la discussione (o l'originale)"],
 		['Invio', "apri la pagina dell'articolo (riassunto e domande)"],
-		['e', 'letto / da leggere'],
+		['e', 'archivia / rimetti in lista'],
 		['s', 'riassumi'],
-		['u', 'annulla'],
+		['u', "annulla l'ultima (di nuovo: la precedente)"],
+		['/', 'cerca'],
 		['r', 'aggiorna i feed'],
 		['?', 'mostra questo aiuto']
 	];

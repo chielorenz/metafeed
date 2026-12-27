@@ -23,27 +23,19 @@ export const variables = defineEnvVars({
 			return value || 'claude';
 		}
 	},
-	CLAUDE_MODEL_FAST: {
-		description: 'Claude model for frequent, simple tasks',
-		schema: (value) => value || 'haiku'
-	},
-	CLAUDE_MODEL_SMART: {
-		description: 'Claude model for summaries and chat',
+	CLAUDE_MODEL: {
+		description: 'Claude model for summaries, chat and recap',
 		schema: (value) => value || 'sonnet'
 	},
-	CODEX_MODEL_FAST: {
-		description: 'Codex model for frequent tasks (empty: Codex default)',
+	CODEX_MODEL: {
+		description: 'Codex model for summaries, chat and recap (empty: Codex default)',
 		schema: (value) => value ?? ''
 	},
-	CODEX_MODEL_SMART: {
-		description: 'Codex model for summaries and chat (empty: Codex default)',
-		schema: (value) => value ?? ''
-	},
-	RECAP_TIME: {
-		description: 'Local time (HH:MM) when the daily recap is generated',
+	RECAP_TIMES: {
+		description: 'Local times (HH:MM, comma separated) when the recap is refreshed, if new articles arrived',
 		schema: (value) => {
-			if (value && !/^\d{2}:\d{2}$/.test(value)) throw new Error('expected HH:MM');
-			return value || '21:00';
+			if (value && !/^\d{2}:\d{2}(,\d{2}:\d{2})*$/.test(value)) throw new Error('expected HH:MM,HH:MM,…');
+			return value || '08:00,12:00,16:00,20:00';
 		}
 	},
 	RETENTION_DAYS: {

@@ -1,11 +1,9 @@
 import { error, fail } from '@sveltejs/kit';
 import { STATUSES, type Status } from '#lib/articles.js';
-import { getArticleDetails, getArticleItem, setStatus } from '#lib/server/articles.js';
+import { getArticleDetails, getArticleItem, markRead, setStatus } from '#lib/server/articles.js';
 import { askQuestion, getMessages, isAnswering } from '#lib/server/chat.js';
 import { redoSummary, requestSummary } from '#lib/server/summarize.js';
 import type { Actions, PageServerLoad } from './$types';
-
-const EXCERPT = 600;
 
 function articleId(params: { id: string }) {
 	const id = Number(params.id);
@@ -15,16 +13,18 @@ function articleId(params: { id: string }) {
 
 export const load: PageServerLoad = ({ params }) => {
 	const id = articleId(params);
+	// This page is the summary: opening it is reading the article.
+	markRead(id);
 	const article = getArticleItem(id);
-	const details = getArticleDetails(id, EXCERPT);
+	const details = getArticleDetails(id);
 	if (!article || !details) error(404, 'Articolo non trovato');
 
 	return {
 		article,
 		summary: details.summary,
 		summaryError: details.summaryError,
-		// The beginning of the feed text.
-		excerpt: details.text,
+		// The beginning of the feed text, as on the card.
+		excerpt: article.excerpt,
 		messages: getMessages(id),
 		answering: isAnswering(id)
 	};

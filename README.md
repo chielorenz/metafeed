@@ -6,7 +6,7 @@ It must offer the *usual* news reader experience with a twist: it shows a list o
 
 Those marked as interesting are then read by an LLM and summerized. The summerized version can be read or listen to. It is also possible to ask the LLM other questions abount it.
 
-A "Daily recap" section with a recap of the daily resources and a selection of the noteworthy ones, that can be read or listen to.
+A "Recap" section that summarizes what is still to read, with a selection of the noteworthy ones, refreshed a few times a day; it can be read or listened to.
 
 Articles are categorized by the LLMs, appropriate tags and labels are added and che be used to filter resources.
 

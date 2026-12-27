@@ -9,15 +9,13 @@ import { setupRecap } from '#lib/server/recap.js';
 import { startSchedule } from '#lib/server/schedule.js';
 import { isCrossSiteForm, isPublic, loginUrl, SECURITY_HEADERS } from '#lib/server/security.js';
 import { setupSummarize } from '#lib/server/summarize.js';
-import { setupTagging } from '#lib/server/tags.js';
 import { downloadVoiceModel } from '#lib/server/voice.js';
 
 // Open the database (applying migrations), register the jobs and start the
-// periodic tasks (feeds, tagging, recap, cleanup, backup), and fetch
+// periodic tasks (feeds, recap, cleanup, backup), and fetch
 // the voice model if it is missing.
 if (!building) {
 	getDb();
-	setupTagging();
 	setupSummarize();
 	setupChat();
 	setupRecap();

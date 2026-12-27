@@ -13,10 +13,14 @@
 	--accent-soft: light-dark(#f5f2fc, #211635);
 	--on-accent: light-dark(#fff, #18181d);
 	--danger: light-dark(#c62828, #ef7070);
-	/* Space taken by the navigation: a bottom tab bar on mobile, a left
-	   sidebar on desktop (the layout switches at 900px). */
-	--tabbar: calc(64px + env(safe-area-inset-bottom));
-	--sidebar: 0px;
+	/* Background of a done action (the swipe to archive); text: --on-accent. */
+	--success: light-dark(#2e7d4f, #6cc495);
+	/* Space taken by the bottom tab bar on mobile; on desktop (from 900px)
+	   the sections are in the header. */
+	--tabbar: calc(52px + env(safe-area-inset-bottom));
+	/* Icon buttons are 36px around an 18px icon. At the start or end of a row
+	   they reach out by this much, so the icon lines up with the text edge. */
+	--edge: -0.5rem;
 	font-family: Inter, system-ui, -apple-system, sans-serif;
 	font-feature-settings: 'cv11', 'ss01';
 	line-height: 1.5;
@@ -34,7 +38,6 @@
 @media (min-width: 900px) {
 	:root {
 		--tabbar: 0px;
-		--sidebar: 232px;
 	}
 }
 
@@ -64,10 +67,28 @@ button {
 	color: inherit;
 }
 
+/* Our own chevron, with as much room on the right as the text has on the
+   left (the native one hugs the border). A mid grey that reads on both themes. */
+select {
+	appearance: none;
+	padding-right: 2.2rem;
+	background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%238a8994' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")
+		no-repeat right 0.75rem center;
+}
+
 button {
 	cursor: pointer;
 	font-size: 0.9rem;
 	font-weight: 500;
+}
+
+/* One height for controls side by side (field and button, buttons in a row):
+   the same as the icon buttons. */
+input:not([type='hidden'], [type='checkbox'], [type='radio']),
+select,
+button {
+	min-height: 2.25rem;
+	padding-block: 0.3rem;
 }
 
 button:disabled {
@@ -102,12 +123,13 @@ button:disabled {
 
 .icon-button {
 	display: inline-grid;
+	flex-shrink: 0;
 	place-items: center;
-	width: 2rem;
-	height: 2rem;
+	width: 2.25rem;
+	height: 2.25rem;
 	padding: 0;
 	border: none;
-	border-radius: 6px;
+	border-radius: 8px;
 	color: var(--muted);
 }
 
@@ -118,11 +140,12 @@ button:disabled {
 
 /* Smaller, secondary button: "Copia", "Scollega", "Rifai il riassunto". */
 button.small {
+	min-height: 0;
 	padding: 0.3rem 0.7rem;
 	font-size: 0.85rem;
 }
 
-/* Page heading: "Impostazioni", "Recap". */
+/* Page heading, where the page has a visible one (e.g. /voice). */
 .page-title {
 	margin: 0.75rem 0 1.5rem;
 	font-size: 1.6rem;
@@ -136,4 +159,73 @@ button.small {
 
 .error {
 	color: var(--danger);
+}
+
+/* A button that reads as a link, inside a sentence: "· Annulla". */
+button.link {
+	min-height: 0;
+	padding: 0;
+	border: none;
+	background: none;
+	color: var(--accent);
+	font: inherit;
+	font-weight: 500;
+}
+
+/* Something in progress (summary being written, recap being refreshed). */
+@keyframes spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+/* An icon button whose work is going on (⟳ refreshing): its icon turns, in
+   the accent color, and it is not "disabled"-faded. */
+.icon-button.spinning {
+	color: var(--accent);
+	opacity: 1;
+}
+
+.icon-button.spinning svg {
+	animation: spin 0.9s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.icon-button.spinning svg {
+		animation: none;
+	}
+}
+
+/* For screen readers only (e.g. a page title the layout already shows). */
+.visually-hidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+/* Quiet action: icon and words, no border or background, grey; accent when
+   on (e.g. "In ascolto", "In coda"). The icon-only version is .icon-button.on. */
+button.ghost {
+	display: inline-flex;
+	gap: 0.4rem;
+	align-items: center;
+	height: 2.25rem;
+	padding: 0 0.6rem 0 0.5rem;
+	border: none;
+	border-radius: 8px;
+	color: var(--muted);
+	font-size: 0.88rem;
+}
+
+button.ghost:hover {
+	background: var(--surface);
+	color: var(--fg);
+}
+
+button.ghost.on,
+.icon-button.on {
+	color: var(--accent);
 }

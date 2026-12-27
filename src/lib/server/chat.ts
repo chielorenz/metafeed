@@ -52,7 +52,7 @@ async function answer({ articleId }: { articleId: number }) {
 		'Rispondi all\'ultima domanda dell\'utente.'
 	].join('\n');
 
-	const reply = (await ask(prompt, { system: SYSTEM, tier: 'smart', web: Boolean(article.url) })).trim();
+	const reply = (await ask(prompt, { system: SYSTEM, web: Boolean(article.url) })).trim();
 	db.prepare(`INSERT INTO chat_messages (article_id, role, content) VALUES (?, 'assistant', ?)`).run(
 		articleId,
 		reply

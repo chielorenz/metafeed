@@ -1,12 +1,20 @@
 <script lang="ts">
 	import { tick } from 'svelte';
-	import { slide } from 'svelte/transition';
+	import { fade } from 'svelte/transition';
 	import { goto, refreshAll } from '$app/navigation';
 	import ArticleCard from '#lib/ArticleCard.svelte';
-	import { listParams, listUrl, type ArticleItem, type Status } from '#lib/articles.js';
+	import {
+		listParams,
+		listUrl,
+		postArticle,
+		sendRead,
+		webUrl,
+		type ArticleItem,
+		type Status
+	} from '#lib/articles.js';
 	import Icon from '#lib/Icon.svelte';
-	import ShortcutsHelp from '#lib/ShortcutsHelp.svelte';
-	import { timeAgo } from '#lib/dates.js';
+	import { help } from '#lib/help.svelte.js';
+	import { player, summaryTrack } from '#lib/player.svelte.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -14,114 +22,175 @@
 	// Server data, updated locally by actions and "load more" until the next load.
 	let articles = $derived(data.articles);
 	let hasMore = $derived(data.hasMore);
+	// Where the loaded pages end (the archive is not sorted by publication).
+	let next = $derived(data.next);
 
 	let selected = $state(-1);
 	let loadingMore = $state(false);
+	// The "load more" button is near the viewport; a failed load stops the
+	// automatic loading until the button is pressed.
+	let nearEnd = $state(false);
+	let loadFailed = $state(false);
 	let refreshing = $state(false);
-	let showHelp = $state(false);
+
+	// The filter row under the tabs: search and the source filter. Open when
+	// asked, and whenever a filter is on.
+	let filtersOpen = $state(false);
+	let filtering = $derived(Boolean(data.query.q || data.query.source));
+	let showFilters = $derived(filtersOpen || filtering);
+	let searchInput: HTMLInputElement | undefined = $state();
+	// What is typed: it follows the URL only when not typing (tab, back, clear).
+	let searchText = $state('');
+	$effect(() => {
+		const q = data.query.q ?? '';
+		if (document.activeElement !== searchInput) searchText = q;
+	});
+	let searchTimer: ReturnType<typeof setTimeout> | undefined;
+
+	// Searches as you type (after a pause), replacing the history entry.
+	function search(q: string, delay = 300) {
+		clearTimeout(searchTimer);
+		searchTimer = setTimeout(() => {
+			// reset: false keeps the focus in the field and the scroll where it is.
+			void goto(listUrl(data.query, { q: q.trim() || null }), { replace: true, reset: false });
+		}, delay);
+	}
+
+	async function toggleFilters() {
+		if (showFilters && filtering) {
+			// Closing with filters on clears them.
+			filtersOpen = false;
+			clearTimeout(searchTimer);
+			await goto(listUrl(data.query, { q: null, source: null }), { replace: true, reset: false });
+			return;
+		}
+		filtersOpen = !showFilters;
+		await tick();
+		if (filtersOpen) searchInput?.focus();
+	}
 	let message = $state('');
 
-	type Undo = { article: ArticleItem; index: number; label: string };
-	let undo = $state<Undo | null>(null);
-	let undoTimer: ReturnType<typeof setTimeout> | undefined;
+	// An article moved out of this list (archived, or back in the list from the
+	// archive) stays in its place as a thin row with "Annulla", until the list
+	// is loaded again. `moved` is their order, for "u".
+	let moved = $state<number[]>([]);
+	const isMoved = (article: ArticleItem) => article.status !== data.query.status;
 
-	const labels: Record<Status, string> = {
-		read: 'Segnato come letto',
-		unread: 'Segnato da leggere'
-	};
-
-	// Puts the article in the list (or removes it) according to the current filter.
-	function place(article: ArticleItem, index: number) {
-		const rest = articles.filter((a) => a.id !== article.id);
-		if (data.query.status === article.status) {
-			rest.splice(Math.min(index, rest.length), 0, article);
-		}
-		articles = rest;
-		if (selected >= articles.length) selected = articles.length - 1;
+	function replace(article: ArticleItem) {
+		articles = articles.map((a) => (a.id === article.id ? article : a));
 	}
 
-	// Changes an article on the server; returns its updated copy.
-	async function post(id: number, body: { status: Status } | { summary: true }) {
-		const response = await fetch(`/api/articles/${id}`, {
-			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify(body)
-		});
-		if (!response.ok) throw new Error(`HTTP ${response.status}`);
-		return (await response.json()) as ArticleItem;
-	}
-
-	async function change(article: ArticleItem, status: Status, index: number) {
-		const previous = article;
-		place({ ...article, status }, index);
+	async function change(article: ArticleItem, status: Status) {
+		message = '';
+		replace({ ...article, status });
+		moved = status === data.query.status ? moved.filter((id) => id !== article.id) : [...moved, article.id];
 		try {
 			// The server copy is the reference (e.g. summary status changed meanwhile).
-			const updated = await post(article.id, { status });
-			if (articles.some((a) => a.id === article.id)) place(updated, index);
+			replace(await postArticle(article.id, { status }));
 		} catch {
-			place(previous, index);
+			replace(article);
+			moved = moved.filter((id) => id !== article.id);
 			message = 'Salvataggio non riuscito, riprova.';
-			return false;
 		}
-		return true;
 	}
 
-	// Same action twice toggles back to "unread".
-	async function act(article: ArticleItem, target: Exclude<Status, 'unread'>) {
-		const status = article.status === target ? 'unread' : target;
-		const index = articles.findIndex((a) => a.id === article.id);
-		message = '';
-		if (!(await change(article, status, index))) return;
-
-		clearTimeout(undoTimer);
-		undo = { article, index, label: labels[status] };
-		undoTimer = setTimeout(() => (undo = null), 5000);
+	// Archives, or puts back in the list when already archived.
+	function toggleArchive(article: ArticleItem) {
+		void change(article, article.status === 'done' ? 'inbox' : 'done');
 	}
 
-	// The card stays where it is, now with the summary badge.
+	// Puts a moved article back in this list.
+	function restore(article: ArticleItem) {
+		void change(article, data.query.status);
+	}
+
+	// The card stays where it is, now with the summary badge; the summary goes
+	// at the end of the listening queue (played once it is written).
 	async function summarize(article: ArticleItem) {
 		if (article.summary_status) return;
 		message = '';
 		try {
-			const updated = await post(article.id, { summary: true });
-			articles = articles.map((a) => (a.id === updated.id ? updated : a));
+			replace(await postArticle(article.id, { summary: true }));
+			player.enqueue(summaryTrack(article, () => read(article)));
 		} catch {
 			message = 'Richiesta del riassunto non riuscita, riprova.';
 		}
 	}
 
-	async function undoLast() {
-		if (!undo) return;
-		const { article, index } = undo;
-		undo = null;
-		clearTimeout(undoTimer);
-		await change(article, article.status, index);
+	// Summaries being written: their state is checked every few seconds, so
+	// ✦ stops spinning when one is ready (only those articles, not the list).
+	let pending = $derived(
+		articles
+			.filter((a) => a.summary_status === 'pending')
+			.map((a) => a.id)
+			.join(',')
+	);
+
+	$effect(() => {
+		if (!pending) return;
+		const ids = pending;
+		const timer = setInterval(async () => {
+			if (document.hidden) return;
+			try {
+				const response = await fetch(`/api/articles?ids=${ids}`);
+				if (!response.ok) return;
+				const { articles: fresh }: { articles: ArticleItem[] } = await response.json();
+				const status = new Map(fresh.map((a) => [a.id, a.summary_status]));
+				articles = articles.map((a) =>
+					status.has(a.id) && status.get(a.id) !== a.summary_status
+						? { ...a, summary_status: status.get(a.id)! }
+						: a
+				);
+			} catch {
+				// offline: try again at the next tick
+			}
+		}, 4000);
+		return () => clearInterval(timer);
+	});
+
+	// Opened (link, discussion, summary): it stays in the list, dimmed.
+	function read(article: ArticleItem) {
+		if (article.read_at) return;
+		const now = new Date().toISOString();
+		articles = articles.map((a) => (a.id === article.id ? { ...a, read_at: now } : a));
+		sendRead(article.id);
+	}
+
+	// "u": the last move, then the one before, and so on.
+	function undoLast() {
+		const article = articles.find((a) => a.id === moved.at(-1));
+		if (article) restore(article);
 	}
 
 	async function loadMore() {
-		const last = articles.at(-1);
-		if (!last || loadingMore) return;
+		if (!next || loadingMore) return;
 		loadingMore = true;
+		loadFailed = false;
 		try {
 			const params = listParams(data.query);
 			params.set('status', data.query.status);
-			params.set('before', last.published_at);
-			params.set('beforeId', String(last.id));
+			params.set('before', next.at);
+			params.set('beforeId', String(next.id));
 			const response = await fetch(`/api/articles?${params}`);
 			if (!response.ok) throw new Error(`HTTP ${response.status}`);
-			const page: { articles: ArticleItem[]; hasMore: boolean } = await response.json();
+			const page: { articles: ArticleItem[]; hasMore: boolean; next: typeof next } = await response.json();
 			const known = new Set(articles.map((a) => a.id));
 			articles = [...articles, ...page.articles.filter((a) => !known.has(a.id))];
 			hasMore = page.hasMore;
+			next = page.next;
 		} catch {
 			message = 'Caricamento non riuscito, riprova.';
+			loadFailed = true;
 		} finally {
 			loadingMore = false;
 		}
 	}
 
-	// Fetches the feeds now, then reloads the list.
+	// Fetches the feeds now (the server does it by itself every 30 minutes),
+	// then reloads the list. Only the "r" key: reloading the page shows what is
+	// already fetched.
 	async function refresh() {
+		if (refreshing) return;
 		refreshing = true;
 		message = '';
 		try {
@@ -135,6 +204,30 @@
 			refreshing = false;
 		}
 	}
+
+	// Infinite scroll: the next page loads when the button gets within a screen
+	// of the viewport, and again if it is still there after loading.
+	function watchEnd(element: HTMLElement) {
+		const observer = new IntersectionObserver(([entry]) => (nearEnd = entry.isIntersecting), {
+			rootMargin: '0px 0px 100% 0px'
+		});
+		observer.observe(element);
+		return () => {
+			observer.disconnect();
+			nearEnd = false;
+		};
+	}
+
+	$effect(() => {
+		if (nearEnd && hasMore && !loadingMore && !loadFailed) void loadMore();
+	});
+
+	// A new list from the server (tab, filter, refresh) starts loading again.
+	$effect(() => {
+		void data.articles;
+		loadFailed = false;
+		moved = [];
+	});
 
 	async function select(index: number) {
 		if (articles.length === 0) return;
@@ -150,8 +243,8 @@
 		if (target.closest('input, textarea, select, [contenteditable]')) return;
 		if (event.key === 'Enter' && target.closest('a, button')) return;
 
-		if (showHelp) {
-			if (event.key === 'Escape' || event.key === '?') showHelp = false;
+		if (help.open) {
+			if (event.key === 'Escape' || event.key === '?') help.open = false;
 			return;
 		}
 
@@ -164,25 +257,35 @@
 				void select(selected - 1);
 				break;
 			case 'o':
-				if (current?.url) window.open(current.url, '_blank', 'noopener');
+				{
+					const url = current && webUrl(current);
+					if (url) {
+						window.open(url, '_blank', 'noopener');
+						read(current);
+					}
+				}
 				break;
 			case 'Enter':
 				if (current) void goto(`/articles/${current.id}`);
 				break;
 			case 'e':
-				if (current) void act(current, 'read');
+				if (current) toggleArchive(current);
 				break;
 			case 's':
 				if (current) void summarize(current);
 				break;
 			case 'u':
-				void undoLast();
+				undoLast();
 				break;
 			case 'r':
 				void refresh();
 				break;
+			case '/':
+				filtersOpen = true;
+				void tick().then(() => searchInput?.focus());
+				break;
 			case '?':
-				showHelp = true;
+				help.open = true;
 				break;
 			default:
 				return;
@@ -198,31 +301,64 @@
 </svelte:head>
 
 <div class="bar">
-	<p class="status">
-		<strong>{data.count} {data.query.status === 'unread' ? 'da leggere' : 'letti'}</strong>
-		{#if refreshing}
-			· aggiorno…
-		{:else if data.lastSync}
-			· aggiornato {timeAgo(data.lastSync)}
-		{/if}
-	</p>
-	<div class="tools">
-		<button class="icon-button" onclick={refresh} disabled={refreshing} title="Aggiorna i feed (r)">
-			<Icon name="refresh" />
-		</button>
-		<button class="icon-button help" onclick={() => (showHelp = true)} title="Scorciatoie (?)">?</button>
-	</div>
+	<!-- The filters (search, source) stay when switching tab. -->
+	<nav class="tabs" aria-label="Stato">
+		{#each [['inbox', 'In arrivo'], ['done', 'Archiviati']] as const as [status, label] (status)}
+			<a
+				href={listUrl(data.query, { status })}
+				aria-current={data.query.status === status ? 'page' : undefined}>{label}</a
+			>
+		{/each}
+	</nav>
+	<button
+		class={['icon-button', 'filter', { on: filtering }]}
+		aria-expanded={showFilters}
+		aria-controls="filters"
+		title={filtering ? 'Togli i filtri' : 'Cerca e filtra (/)'}
+		onclick={toggleFilters}><Icon name={showFilters && filtering ? 'close' : 'filter'} size={20} /></button
+	>
 </div>
 
-{#if data.tagName || data.sourceName}
-	<div class="active">
-		{#if data.sourceName}
-			<a href={listUrl(data.query, { source: null })} title="Togli il filtro">{data.sourceName} <Icon name="close" size={14} /></a>
-		{/if}
-		{#if data.tagName}
-			<a href={listUrl(data.query, { tag: null })} title="Togli il filtro">{data.tagName} <Icon name="close" size={14} /></a>
-		{/if}
-	</div>
+{#if showFilters}
+	<form
+		id="filters"
+		class="filters"
+		role="search"
+		onsubmit={(event) => {
+			event.preventDefault();
+			search(searchText, 0);
+		}}
+	>
+		<input
+			bind:this={searchInput}
+			bind:value={searchText}
+			type="search"
+			name="q"
+			placeholder="Cerca"
+			aria-label="Cerca"
+			autocomplete="off"
+			oninput={() => search(searchText)}
+			onkeydown={(event) => {
+				if (event.key === 'Escape') {
+					event.currentTarget.blur();
+					if (!filtering) filtersOpen = false;
+				}
+			}}
+		/>
+		<select
+			aria-label="Fonte"
+			value={data.query.source ?? ''}
+			onchange={(event) => {
+				const source = Number(event.currentTarget.value) || null;
+				void goto(listUrl(data.query, { source }), { replace: true, reset: false });
+			}}
+		>
+			<option value="">Tutte le fonti</option>
+			{#each data.sources as source (source.id)}
+				<option value={source.id}>{source.name}</option>
+			{/each}
+		</select>
+	</form>
 {/if}
 
 {#if message}
@@ -231,101 +367,120 @@
 
 {#if articles.length === 0}
 	<p class="empty">
-		{#if data.sources === 0}
+		{#if data.sources.length === 0}
 			Nessuna fonte. <a href="/settings">Aggiungi un feed</a> per iniziare.
-		{:else if data.query.tag || data.query.source}
-			Nessun articolo con questi filtri.
-		{:else if data.query.status === 'unread'}
-			Hai letto tutto.
+		{:else if filtering}
+			Nessun articolo trovato.
+		{:else if data.query.status === 'inbox'}
+			Lista vuota: hai archiviato tutto.
 		{:else}
-			Nessun articolo letto.
+			Nessun articolo archiviato.
 		{/if}
 	</p>
 {:else}
 	<ul>
 		{#each articles as article, index (article.id)}
-			<li data-index={index} out:slide={{ duration: 200 }}>
-				<ArticleCard
-					{article}
-					query={data.query}
-					selected={index === selected}
-					onstatus={(target) => act(article, target)}
-					onsummary={() => summarize(article)}
-				/>
+			<li data-index={index}>
+				{#if isMoved(article)}
+					<!-- Moved out of this list: a thin row in its place, to undo it. -->
+					<div class={['moved', { selected: index === selected }]} in:fade={{ duration: 150 }}>
+						<span class="what">{article.status === 'done' ? 'Archiviato' : 'Rimesso in lista'}</span>
+						<span class="which">{article.title}</span>
+						<button onclick={() => restore(article)}>Annulla</button>
+					</div>
+				{:else}
+					<ArticleCard
+						{article}
+						query={data.query}
+						selected={index === selected}
+						onarchive={() => toggleArchive(article)}
+						onsummary={() => summarize(article)}
+						onread={() => read(article)}
+					/>
+				{/if}
 			</li>
 		{/each}
 	</ul>
 
 	{#if hasMore}
-		<button class="more" onclick={loadMore} disabled={loadingMore}>
+		<button class="more" onclick={loadMore} disabled={loadingMore} {@attach watchEnd}>
 			{loadingMore ? 'Carico…' : 'Carica altri'}
 		</button>
 	{/if}
 {/if}
 
-{#if undo}
-	<div class="toast" role="status">
-		<span>{undo.label}</span>
-		<button onclick={undoLast}>Annulla</button>
-	</div>
-{/if}
 
-{#if showHelp}
-	<ShortcutsHelp onclose={() => (showHelp = false)} />
-{/if}
 
 <style>
-	.tools {
-		display: flex;
-		gap: 0.25rem;
-	}
-
-	/* The keyboard help is useless on touch screens. */
-	@media (hover: none) {
-		.help {
-			display: none;
-		}
-	}
-
+	/* Tabs sit on the bottom border; the tools are centered on the row. */
 	.bar {
 		display: flex;
 		justify-content: space-between;
-		align-items: center;
+		align-items: flex-end;
 		gap: 0.75rem;
+		border-bottom: 1px solid var(--border);
+	}
+
+	.filter {
+		align-self: center;
+		margin-right: var(--edge);
+		color: var(--muted);
+	}
+
+	.filter.on {
+		color: var(--accent);
+	}
+
+	.filters {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem;
+		align-items: center;
 		padding: 0.75rem 0;
 		border-bottom: 1px solid var(--border);
 	}
 
-	.status {
-		margin: 0;
-		color: var(--muted);
-		font-size: 0.85rem;
+	.filters input {
+		flex: 1;
+		min-width: 10rem;
 	}
 
-	.status strong {
-		color: var(--accent);
-		font-weight: 600;
+	.filters select {
+		max-width: 45%;
+		text-overflow: ellipsis;
 	}
 
-	.active {
+
+
+	.tabs {
 		display: flex;
-		flex-wrap: wrap;
-		gap: 0.4rem;
-		margin: 0.75rem 0 0.25rem;
+		gap: 1.25rem;
 	}
 
-	.active a {
-		display: inline-flex;
-		gap: 0.35rem;
-		align-items: center;
-		padding: 0.25rem 0.75rem;
-		border-radius: 999px;
-		background: var(--accent-soft);
-		color: var(--accent);
-		font-size: 0.85rem;
+	/* Underlined like a tab, on the bar's bottom border; as much space above
+	   the label as below it. */
+	.tabs a {
+		margin-bottom: -1px;
+		padding: 0.85rem 0;
+		border-bottom: 2px solid transparent;
+		color: var(--muted);
+		font-size: 0.95rem;
 		font-weight: 500;
 		text-decoration: none;
 	}
+
+	.tabs a:hover {
+		color: var(--fg);
+	}
+
+	.tabs a[aria-current='page'] {
+		border-color: var(--accent);
+		color: var(--fg);
+		font-weight: 600;
+	}
+
+
+
 
 	ul {
 		list-style: none;
@@ -344,25 +499,47 @@
 		margin: 1.5rem auto;
 	}
 
-	.toast {
-		position: fixed;
-		left: calc(50% + var(--sidebar) / 2);
-		bottom: calc(var(--tabbar) + 1rem);
-		transform: translateX(-50%);
+	.moved {
+		position: relative;
 		display: flex;
+		gap: 0.6rem;
 		align-items: center;
-		gap: 1rem;
-		padding: 0.5rem 0.5rem 0.5rem 1rem;
-		border-radius: 8px;
-		background: var(--fg);
-		color: var(--bg);
-		box-shadow: 0 4px 16px rgb(0 0 0 / 0.25);
-		z-index: 20;
+		padding: 0.35rem 1.25rem;
+		color: var(--muted);
+		font-size: 0.85rem;
 	}
 
-	.toast button {
+	/* The same inset divider as the cards. */
+	.moved::after {
+		content: '';
+		position: absolute;
+		inset: auto 1.25rem 0;
+		border-bottom: 1px solid var(--border);
+	}
+
+	.moved.selected {
+		box-shadow: inset 3px 0 0 var(--accent);
+	}
+
+	.what {
+		flex-shrink: 0;
+		color: var(--fg);
+		font-weight: 500;
+	}
+
+	.which {
+		overflow: hidden;
+		flex: 1;
+		min-width: 0;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
+
+	.moved button {
+		flex-shrink: 0;
+		padding: 0.3rem 0.6rem;
 		border: none;
-		background: transparent;
+		background: none;
 		color: var(--accent);
 		font-weight: 600;
 	}

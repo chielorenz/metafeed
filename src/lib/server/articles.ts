@@ -1,28 +1,39 @@
-import { PAGE_SIZE, type ArticleItem, type ListQuery, type Status, type Tag } from '../articles.js';
-import { getDb } from './db.js';
+import { PAGE_SIZE, type ArticleItem, type ListQuery, type Status } from '../articles.js';
+import { getDb, NOW, placeholders } from './db.js';
 import { plainText } from './feeds/parse.js';
 import type { Summary } from './summarize.js';
 
-type Cursor = { publishedAt: string; id: number };
+// Where a page ends: the sort value and id of its last article.
+type Cursor = { at: string; id: number };
 
-const COLUMNS = `a.id, a.title, a.url, a.image_url, a.published_at, a.status,
-	a.summary_status, a.source_id, coalesce(s.title, s.url) AS source,
-	(SELECT json_group_array(json_object('id', t.id, 'name', t.name))
-		FROM article_tags at JOIN tags t ON t.id = at.tag_id WHERE at.article_id = a.id) AS tags`;
+const COLUMNS = `a.id, a.title, a.url, a.comments_url, a.image_url, a.content, a.published_at, a.status, a.read_at, a.archived_at,
+	a.summary_status, a.source_id, coalesce(s.title, s.url) AS source`;
 
 const FROM = `FROM articles a JOIN sources s ON s.id = a.source_id`;
 
-// "tag1, tag2" of the article `a`, for queries that give text to the LLM.
-export const TAG_NAMES = `(SELECT group_concat(t.name, ', ') FROM article_tags at JOIN tags t ON t.id = at.tag_id
-	WHERE at.article_id = a.id)`;
+// LIKE pattern matching `words` anywhere, with % and _ taken literally (ESCAPE '\').
+export function likePattern(words: string) {
+	return `%${words.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+}
+
+/** Condition matching `words` in title, feed text or summary (articles aliased `a`). */
+export function searchCondition(words: string) {
+	const like = likePattern(words);
+	return {
+		sql: "(a.title LIKE ? ESCAPE '\\' OR a.content LIKE ? ESCAPE '\\' OR a.summary LIKE ? ESCAPE '\\')",
+		params: [like, like, like]
+	};
+}
 
 // WHERE conditions of a list (articles aliased `a`).
 function filters(query: ListQuery) {
 	const where = ['a.status = ?'];
 	const params: (string | number)[] = [query.status];
-	if (query.tag) {
-		where.push('a.id IN (SELECT article_id FROM article_tags WHERE tag_id = ?)');
-		params.push(query.tag);
+	if (query.q) {
+		// Case-insensitive for ASCII letters.
+		const search = searchCondition(query.q);
+		where.push(search.sql);
+		params.push(...search.params);
 	}
 	if (query.source) {
 		where.push('a.source_id = ?');
@@ -31,28 +42,59 @@ function filters(query: ListQuery) {
 	return { where, params };
 }
 
-type Row = Omit<ArticleItem, 'tags'> & { tags: string };
+// Feed text that is only a link, like "Comments" on Hacker News: no text to show.
+const LINK_ONLY = /^\s*(<p>\s*)?<a\s[^>]*>[^<]*<\/a>\s*(<\/p>\s*)?$/i;
 
-const toItem = (row: Row): ArticleItem => ({ ...row, tags: JSON.parse(row.tags) as Tag[] });
+function feedText(content: string | null, max = Infinity) {
+	return content && LINK_ONLY.test(content) ? '' : plainText(content, max);
+}
 
-// Newest first. `before` continues after the last article of the previous page.
+// The card shows two lines and opens up to all of it on a tap.
+const EXCERPT = 600;
+
+type Row = Omit<ArticleItem, 'excerpt'> & { content: string | null };
+
+// The feed HTML stays on the server: only its excerpt goes to the page.
+const toItem = ({ content, ...row }: Row): ArticleItem => ({ ...row, excerpt: feedText(content, EXCERPT) });
+
+// Newest first: the list by publication, the archive by when it was archived
+// (one archived by mistake is at the top). `before` continues after the
+// previous page; `next` is where this one ends.
 export function listArticles(query: ListQuery, before?: Cursor) {
 	const { where, params } = filters(query);
+	const key = query.status === 'done' ? 'a.archived_at' : 'a.published_at';
 	if (before) {
-		where.push('(a.published_at < ? OR (a.published_at = ? AND a.id < ?))');
-		params.push(before.publishedAt, before.publishedAt, before.id);
+		where.push(`(${key} < ? OR (${key} = ? AND a.id < ?))`);
+		params.push(before.at, before.at, before.id);
 	}
 
 	const rows = getDb()
 		.prepare(
-			`SELECT ${COLUMNS} ${FROM}
+			`SELECT ${COLUMNS}, ${key} AS sort_key ${FROM}
 			WHERE ${where.join(' AND ')}
-			ORDER BY a.published_at DESC, a.id DESC
+			ORDER BY ${key} DESC, a.id DESC
 			LIMIT ?`
 		)
-		.all(...params, PAGE_SIZE + 1) as Row[];
+		.all(...params, PAGE_SIZE + 1) as (Row & { sort_key: string })[];
 
-	return { articles: rows.slice(0, PAGE_SIZE).map(toItem), hasMore: rows.length > PAGE_SIZE };
+	const page = rows.slice(0, PAGE_SIZE);
+	const last = page.at(-1);
+	return {
+		articles: page.map(({ sort_key, ...row }) => toItem(row)),
+		hasMore: rows.length > PAGE_SIZE,
+		next: last ? ({ at: last.sort_key, id: last.id } satisfies Cursor) : null
+	};
+}
+
+// Several articles by id (at most 100), in no particular order.
+export function getArticleItems(ids: number[]) {
+	const some = ids.slice(0, 100);
+	if (some.length === 0) return [];
+	return (
+		getDb()
+			.prepare(`SELECT ${COLUMNS} ${FROM} WHERE a.id IN (${placeholders(some.length)})`)
+			.all(...some) as Row[]
+	).map(toItem);
 }
 
 export function getArticleItem(id: number) {
@@ -61,31 +103,39 @@ export function getArticleItem(id: number) {
 }
 
 export function setStatus(id: number, status: Status) {
-	return getDb().prepare('UPDATE articles SET status = ? WHERE id = ?').run(status, id).changes > 0;
+	return (
+		getDb()
+			.prepare(
+				`UPDATE articles SET status = ?,
+					archived_at = CASE WHEN ? = 'done' THEN ${NOW} END
+				WHERE id = ?`
+			)
+			.run(status, status, id).changes > 0
+	);
 }
 
-export function getTagName(id: number | null) {
-	if (!id) return null;
-	const row = getDb().prepare('SELECT name FROM tags WHERE id = ?').get(id) as { name: string } | undefined;
-	return row?.name ?? null;
+// The first time counts: opening it again does not change read_at.
+export function markRead(id: number) {
+	return (
+		getDb()
+			.prepare(
+				`UPDATE articles SET read_at = coalesce(read_at, ${NOW}) WHERE id = ?`
+			)
+			.run(id).changes > 0
+	);
 }
 
 
-export function countArticles(query: ListQuery) {
-	const { where, params } = filters(query);
-	const sql = `SELECT count(*) AS n FROM articles a WHERE ${where.join(' AND ')}`;
-	return (getDb().prepare(sql).get(...params) as { n: number }).n;
-}
-
-// What the list item lacks: the summary and the feed text.
-export function getArticleDetails(id: number, maxText = Infinity) {
-	const row = getDb().prepare('SELECT summary, summary_error, content FROM articles WHERE id = ?').get(id) as
-		| { summary: string | null; summary_error: string | null; content: string | null }
-		| undefined;
+// What the list item lacks: the summary (and its error), and, when asked for,
+// the feed text up to `maxText` characters.
+export function getArticleDetails(id: number, maxText = 0) {
+	const row = getDb()
+		.prepare(`SELECT summary, summary_error, ${maxText ? 'content' : 'NULL AS content'} FROM articles WHERE id = ?`)
+		.get(id) as { summary: string | null; summary_error: string | null; content: string | null } | undefined;
 	if (!row) return null;
 	return {
 		summary: row.summary ? (JSON.parse(row.summary) as Summary) : null,
 		summaryError: row.summary_error,
-		text: plainText(row.content, maxText)
+		text: maxText ? feedText(row.content, maxText) : ''
 	};
 }

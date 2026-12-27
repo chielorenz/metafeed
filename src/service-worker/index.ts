@@ -2,41 +2,43 @@
 /// <reference lib="esnext" />
 /// <reference lib="webworker" />
 // Caches the app files, and keeps a copy of visited pages to show them offline.
+// What comes from the cache and what from the network: see cacheRoute.
 import { version } from '$app/env';
 import { assets, immutable } from '$app/manifest';
 import { self } from '$app/service-worker';
+import { cacheRoute } from '../lib/cache-route.js';
 
 const CACHE = `metafeed-${version}`;
 // The app has no base path, so file paths are absolute from the root.
 // The voice's wasm builds (about 5 MB each, one is used) are cached when first fetched.
-const ASSETS: string[] = [...immutable, ...assets]
-	.map((a) => `/${a.path}`)
-	.filter((path) => !path.endsWith('.wasm'));
-const NEVER_CACHE = ['/login', '/logout', '/up'];
+const paths = (files: { path: string }[]) => files.map((a) => `/${a.path}`).filter((path) => !path.endsWith('.wasm'));
+const IMMUTABLE = paths(immutable);
+const ASSETS = [...IMMUTABLE, ...paths(assets)];
 
+// A new version takes over at once, without waiting for every tab of the app
+// to close: it only serves files, so an open page works with it as well.
 self.addEventListener('install', (event) => {
-	event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(ASSETS)));
+	event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(ASSETS)).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {
 	event.waitUntil(
-		caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+		caches
+			.keys()
+			.then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+			.then(() => self.clients.claim())
 	);
 });
 
 self.addEventListener('fetch', (event) => {
+	const route = cacheRoute(event.request, self.location.origin, IMMUTABLE);
+	if (route === 'skip') return;
 	const url = new URL(event.request.url);
-	if (event.request.method !== 'GET' || url.origin !== self.location.origin) return;
-	if (NEVER_CACHE.includes(url.pathname)) return;
-	// The voice model files are cached by phonon-tts itself.
-	if (url.pathname.startsWith('/voice/')) return;
-	// Assistant authorization and MCP: always live.
-	if (['/oauth/', '/.well-known/', '/mcp'].some((prefix) => url.pathname.startsWith(prefix))) return;
 
 	event.respondWith(
 		(async () => {
 			const cache = await caches.open(CACHE);
-			if (ASSETS.includes(url.pathname)) {
+			if (route === 'cache') {
 				const cached = await cache.match(url.pathname);
 				if (cached) return cached;
 			}
@@ -46,7 +48,8 @@ self.addEventListener('fetch', (event) => {
 				if (response.status === 200 && !response.redirected) void cache.put(event.request, response.clone());
 				return response;
 			} catch (error) {
-				const cached = await cache.match(event.request);
+				// Offline: this request as it was, or the file as installed.
+				const cached = (await cache.match(event.request)) ?? (await cache.match(url.pathname));
 				if (cached) return cached;
 				throw error;
 			}

@@ -108,7 +108,6 @@ async function summarize({ id }: { id: number }) {
 
 	const answer = await askWithUsage(describeArticle(article), {
 		system: SYSTEM,
-		tier: 'smart',
 		web: Boolean(article.url)
 	});
 	const parsed = extractJson(answer.text) as Partial<Summary>;

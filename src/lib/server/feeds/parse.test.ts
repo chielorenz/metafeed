@@ -32,6 +32,7 @@ test('RSS 2.0 with CDATA, entities, enclosure and content:encoded', () => {
 	assert.deepEqual(feed.items[0], {
 		guid: 'id-1',
 		url: 'https://example.com/1',
+		commentsUrl: null,
 		title: 'Primo post',
 		author: 'Anna',
 		publishedAt: '2025-06-10T04:00:00.000Z',
@@ -66,6 +67,7 @@ test('Atom with alternate link, author and escaped HTML content', () => {
 	assert.deepEqual(feed.items[0], {
 		guid: 'urn:uuid:1',
 		url: 'https://atom.example/posts/1',
+		commentsUrl: null,
 		title: 'Entry',
 		author: 'Bob',
 		publishedAt: '2025-06-10T08:00:00.000Z',
@@ -111,6 +113,32 @@ test('links and images are kept only when http(s)', () => {
 	expect(bad.imageUrl).toBeNull();
 	expect(good.url).toBe('https://example.com/relative/path');
 	expect(good.imageUrl).toBe('https://cdn.example.com/i.jpg');
+});
+
+test('RSS <comments> gives the discussion page', () => {
+	const xml = `<rss><channel><item>
+		<title>Link</title><link>https://example.com/post</link>
+		<comments>https://news.ycombinator.com/item?id=1</comments>
+	</item><item>
+		<title>Blog</title><link>https://blog.org/a</link><slash:comments>4</slash:comments>
+		<comments>javascript:alert(1)</comments>
+	</item></channel></rss>`;
+	const [hn, blog] = parseFeed(xml, 'https://news.ycombinator.com/rss').items;
+	expect(hn.url).toBe('https://example.com/post');
+	expect(hn.commentsUrl).toBe('https://news.ycombinator.com/item?id=1');
+	expect(blog.commentsUrl).toBeNull();
+});
+
+test('<comments> pointing to the article itself is not a discussion', () => {
+	const xml = `<rss><channel><item>
+		<title>WordPress</title><link>https://www.ilpost.it/2026/12/24/a/</link>
+		<comments>https://www.ilpost.it/2026/12/24/a/#respond</comments>
+	</item><item>
+		<title>Ask HN</title><link>https://news.ycombinator.com/item?id=2</link>
+		<comments>https://news.ycombinator.com/item?id=2</comments>
+	</item></channel></rss>`;
+	const items = parseFeed(xml, 'https://example.com/feed').items;
+	expect(items.map((i) => i.commentsUrl)).toEqual([null, null]);
 });
 
 test('plainText strips HTML and cuts at a word', () => {

@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { beforeAll, describe, expect, test } from 'vitest';
-import { getArticleItem } from './articles.js';
+import { getArticleItem, markRead } from './articles.js';
+import { getDb } from './db.js';
 import { handleMcp } from './mcp.js';
 import { authorizationRedirect, exchange, parseAuthorization, registerClient } from './oauth.js';
 import { addArticle, addSource } from './test-data.js';
@@ -32,10 +33,9 @@ beforeAll(() => {
 		title: 'Missili',
 		url: 'https://www.ilpost.it/missili/',
 		content: '<p>Testo del feed</p>',
-		tags: ['politica'],
 		summary: { tldr: 'In breve', points: ['uno'], verdict: 'Leggilo', speech: 'non per MCP' }
 	});
-	plain = addArticle(source, { title: 'Pipì di notte', tags: ['salute'] });
+	plain = addArticle(source, { title: 'Pipì di notte' });
 });
 
 let nextId = 1;
@@ -85,7 +85,6 @@ describe('tools', () => {
 			'get_recap',
 			'list_articles',
 			'list_sources',
-			'list_tags',
 			'request_summary',
 			'set_status'
 		]);
@@ -94,9 +93,9 @@ describe('tools', () => {
 	test('list_articles filters and shows the summary verdict', async () => {
 		const all = await tool('list_articles');
 		expect(all.articles.map((a: { id: number }) => a.id)).toEqual(expect.arrayContaining([summarized, plain]));
-		const politics = await tool('list_articles', { tag: '#Politica' });
-		expect(politics.articles.map((a: { id: number }) => a.id)).toEqual([summarized]);
-		expect(politics.articles[0]).toMatchObject({ verdict: 'Leggilo', tldr: 'In breve', app_url: `${origin}/articles/${summarized}` });
+		const missiles = await tool('list_articles', { query: 'missili' });
+		expect(missiles.articles.map((a: { id: number }) => a.id)).toEqual([summarized]);
+		expect(missiles.articles[0]).toMatchObject({ verdict: 'Leggilo', tldr: 'In breve', app_url: `${origin}/articles/${summarized}` });
 		expect((await tool('list_articles', { query: 'notte' })).articles.map((a: { id: number }) => a.id)).toEqual([plain]);
 		expect((await tool('list_articles', { query: '100%' })).articles).toEqual([]);
 		expect((await tool('list_articles', { summarized: false })).articles.map((a: { id: number }) => a.id)).toEqual([plain]);
@@ -104,18 +103,26 @@ describe('tools', () => {
 
 	test('get_article by id, Metafeed link or original URL; no speech text', async () => {
 		const byId = await tool('get_article', { id: summarized });
-		expect(byId).toMatchObject({ title: 'Missili', feed_text: 'Testo del feed', tags: ['politica'] });
+		expect(byId).toMatchObject({ title: 'Missili', feed_text: 'Testo del feed' });
 		expect(byId.summary).toEqual({ verdict: 'Leggilo', tldr: 'In breve', points: ['uno'] });
 		expect((await tool('get_article', { url: `${origin}/articles/${summarized}` })).id).toBe(summarized);
 		expect((await tool('get_article', { url: 'https://www.ilpost.it/missili' })).id).toBe(summarized);
 		expect((await tool('get_article', { url: 'https://other.example/x' })).error).toBeTruthy();
 	});
 
+	test('list_articles filters by read', async () => {
+		markRead(plain);
+		const ids = async (read: boolean) =>
+			((await tool('list_articles', { status: 'all', read })).articles as { id: number }[]).map((a) => a.id);
+		expect(await ids(true)).toContain(plain);
+		expect(await ids(false)).not.toContain(plain);
+	});
+
 	test('set_status and request_summary change the article', async () => {
-		await tool('set_status', { id: plain, status: 'read' });
-		expect(getArticleItem(plain)?.status).toBe('read');
+		await tool('set_status', { id: plain, status: 'done' });
+		expect(getArticleItem(plain)?.status).toBe('done');
 		expect(await tool('request_summary', { id: plain })).toEqual({ id: plain, summary_status: 'pending' });
-		expect((await tool('set_status', { id: 999_999, status: 'read' })).error).toBeTruthy();
+		expect((await tool('set_status', { id: 999_999, status: 'done' })).error).toBeTruthy();
 	});
 
 	test('invalid arguments are rejected by the schema', async () => {
@@ -123,10 +130,27 @@ describe('tools', () => {
 		expect(json.result?.isError ?? Boolean(json.error)).toBe(true);
 	});
 
-	test('sources and tags', async () => {
+	test('list_articles by source name, with % and _ taken literally', async () => {
+		const ids = async (source: string) =>
+			((await tool('list_articles', { status: 'all', source })).articles as { id: number }[]).map((a) => a.id);
+		expect(await ids('post')).toEqual(expect.arrayContaining([summarized, plain]));
+		expect(await ids('%')).toEqual([]);
+		expect(await ids('Il_Post')).toEqual([]);
+	});
+
+	test('get_recap: an error before the first, then the recap', async () => {
+		expect((await tool('get_recap')).error).toBeTruthy();
+		getDb()
+			.prepare("INSERT INTO recap (id, status, text, picks, articles) VALUES (1, 'done', 'Testo', ?, '[]')")
+			.run(JSON.stringify([{ id: summarized, reason: 'perché sì' }]));
+		const recap = await tool('get_recap');
+		expect(recap).toMatchObject({ status: 'done', text: 'Testo' });
+		expect(recap.picks).toEqual([
+			{ id: summarized, title: 'Missili', reason: 'perché sì', app_url: `${origin}/articles/${summarized}` }
+		]);
+	});
+
+	test('sources', async () => {
 		expect((await tool('list_sources'))[0]).toMatchObject({ title: 'Il Post', enabled: true });
-		expect((await tool('list_tags', { status: 'all' })).map((t: { name: string }) => t.name)).toEqual(
-			expect.arrayContaining(['politica', 'salute'])
-		);
 	});
 });

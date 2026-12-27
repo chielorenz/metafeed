@@ -1,17 +1,12 @@
-import { CLAUDE_MODEL_FAST, CLAUDE_MODEL_SMART, CODEX_MODEL_FAST, CODEX_MODEL_SMART, LLM_PROVIDER } from '$app/env/private';
+import { CLAUDE_MODEL, CODEX_MODEL, LLM_PROVIDER } from '$app/env/private';
 import { askCli, type Answer, type Provider } from './llm-cli.js';
 
 export { extractJson, type Usage } from './llm-cli.js';
 
-// "fast" for frequent, simple tasks (tagging), "smart" for summaries and chat.
-type Tier = 'fast' | 'smart';
+// One model per provider, for summaries, chat and recap.
+const models: Record<Provider, string> = { claude: CLAUDE_MODEL, codex: CODEX_MODEL };
 
-const models: Record<Provider, Record<Tier, string>> = {
-	claude: { fast: CLAUDE_MODEL_FAST, smart: CLAUDE_MODEL_SMART },
-	codex: { fast: CODEX_MODEL_FAST, smart: CODEX_MODEL_SMART }
-};
-
-type AskOptions = { system: string; tier: Tier; web?: boolean };
+type AskOptions = { system: string; web?: boolean };
 
 export async function ask(prompt: string, options: AskOptions) {
 	return (await askWithUsage(prompt, options)).text;
@@ -25,7 +20,7 @@ export async function askWithUsage(prompt: string, options: AskOptions): Promise
 
 	for (const provider of order) {
 		try {
-			const model = models[provider][options.tier] || undefined;
+			const model = models[provider] || undefined;
 			return await askCli(provider, prompt, {
 				system: options.system,
 				model,

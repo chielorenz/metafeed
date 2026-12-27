@@ -14,19 +14,19 @@ type ArticleData = {
 	title?: string;
 	url?: string | null;
 	publishedAt?: string;
-	status?: 'unread' | 'read';
+	status?: 'inbox' | 'done';
+	readAt?: string | null;
+	archivedAt?: string;
 	content?: string | null;
 	summary?: object | null;
-	tags?: string[];
 };
 
 export function addArticle(sourceId: number, data: ArticleData = {}) {
-	const db = getDb();
 	const n = ++next;
-	const { lastInsertRowid } = db
+	const { lastInsertRowid } = getDb()
 		.prepare(
-			`INSERT INTO articles (source_id, guid, url, title, published_at, status, content, summary, summary_status)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+			`INSERT INTO articles (source_id, guid, url, title, published_at, status, read_at, archived_at, content, summary, summary_status)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 		)
 		.run(
 			sourceId,
@@ -34,21 +34,13 @@ export function addArticle(sourceId: number, data: ArticleData = {}) {
 			data.url === undefined ? `https://example.com/articles/${n}` : data.url,
 			data.title ?? `Articolo ${n}`,
 			data.publishedAt ?? new Date(Date.UTC(2026, 11, 1, 0, n)).toISOString(),
-			data.status ?? 'unread',
+			data.status ?? 'inbox',
+			data.readAt ?? null,
+			data.status === 'done' ? (data.archivedAt ?? new Date(Date.UTC(2026, 11, 2, 0, n)).toISOString()) : null,
 			data.content ?? null,
 			data.summary ? JSON.stringify(data.summary) : null,
 			data.summary ? 'done' : null
 		);
-	const id = Number(lastInsertRowid);
-	for (const name of data.tags ?? []) {
-		const tag = db
-			.prepare('INSERT INTO tags (name) VALUES (?) ON CONFLICT (name) DO UPDATE SET name = name RETURNING id')
-			.get(name) as { id: number };
-		db.prepare('INSERT INTO article_tags (article_id, tag_id) VALUES (?, ?)').run(id, tag.id);
-	}
-	return id;
+	return Number(lastInsertRowid);
 }
 
-export function tagId(name: string) {
-	return (getDb().prepare('SELECT id FROM tags WHERE name = ?').get(name) as { id: number }).id;
-}

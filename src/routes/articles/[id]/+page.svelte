@@ -1,20 +1,28 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { refreshAll } from '$app/navigation';
-	import { parseListQuery } from '#lib/articles.js';
 	import Icon from '#lib/Icon.svelte';
+	import { player, summaryTrack } from '#lib/player.svelte.js';
 	import Speak from '#lib/Speak.svelte';
 	import { summarySpeech } from '#lib/speech.js';
-	import TagList from '#lib/TagList.svelte';
 	import { timeAgo } from '#lib/dates.js';
-	import type { PageProps } from './$types';
+	import type { PageProps, SubmitFunction } from './$types';
 
 	let { data, form }: PageProps = $props();
 
 	let article = $derived(data.article);
 	// The image URL that failed to load (the component may show another article later).
 	let brokenImage = $state<string | null>(null);
-	const noFilters = parseListQuery(new URLSearchParams());
+
+	// Asking for the summary also puts it at the end of the listening queue
+	// (played once it is written).
+	const queueSummary: SubmitFunction = () => {
+		const track = summaryTrack(article);
+		return async ({ result, update }) => {
+			if (result.type === 'success') player.enqueue(track);
+			await update();
+		};
+	};
 
 	let waiting = $derived(article.summary_status === 'pending' || data.answering);
 
@@ -59,110 +67,130 @@
 	{/if}
 
 	<h1>{article.title}</h1>
-	<TagList tags={article.tags} query={noFilters} />
 
 	{#if data.excerpt}
 		<p class="excerpt">{data.excerpt}</p>
 	{/if}
 
 	<div class="buttons">
-		<form method="POST" action="?/status" {@attach enhance()}>
-			{#if article.status === 'read'}
-				<button name="status" value="unread">Segna da leggere</button>
-			{:else}
-				<button name="status" value="read"><Icon name="check" size={16} /> Segna come letto</button>
-			{/if}
-		</form>
-		{#if article.url}
-			<a class="primary" href={article.url} target="_blank" rel="noopener noreferrer">
-				Apri l'originale <Icon name="external" size={16} />
+		{#if article.comments_url}
+			<a class="primary" href={article.comments_url} target="_blank" rel="noopener noreferrer">
+				Discussione <Icon name="external" size={15} />
 			</a>
 		{/if}
+		{#if article.url && article.url !== article.comments_url}
+			<a
+				class={article.comments_url ? 'outline' : 'primary'}
+				href={article.url}
+				target="_blank"
+				rel="noopener noreferrer"
+			>
+				Originale <Icon name="external" size={15} />
+			</a>
+		{/if}
+		{#if !article.summary_status}
+			<form method="POST" action="?/summarize" {@attach enhance(queueSummary)}>
+				<button class="summarize"><Icon name="sparkle" size={15} /> Riassumi</button>
+			</form>
+		{/if}
+		<!-- A toggle, like the archive button on the list card: pressed means archived. -->
+		<form class="status" method="POST" action="?/status" {@attach enhance()}>
+			<button
+				name="status"
+				value={article.status === 'done' ? 'inbox' : 'done'}
+				aria-pressed={article.status === 'done'}
+				title={article.status === 'done' ? 'Rimetti in lista' : 'Togli dalla lista'}
+			>
+				<Icon name="archive" size={15} /> Archiviato
+			</button>
+		</form>
 	</div>
 
-	<section class="summary">
-		<h2 class="label accent">Riassunto IA</h2>
-		{#if data.summary}
-			<div class="listen"><Speak text={summaryText} title={article.title} /></div>
-			{#if data.summary.verdict}
-				<p class="verdict">{data.summary.verdict}</p>
+	<!-- Before it is requested there is nothing to show: "Riassumi" is in the buttons. -->
+	{#if article.summary_status}
+		<section class="summary">
+			<h2 class="label accent">Riassunto IA</h2>
+			{#if data.summary}
+				<div class="listen"><Speak text={summaryText} title={article.title} key="/articles/{article.id}" /></div>
+				{#if data.summary.verdict}
+					<p class="verdict">{data.summary.verdict}</p>
+				{/if}
+				<h3 class="label">In breve</h3>
+				<p>{data.summary.tldr}</p>
+				{#if data.summary.points.length}
+					<h3 class="label">Concetti chiave</h3>
+					<ol>
+						{#each data.summary.points as point, i (i)}
+							<li><span class="n">{number(i)}</span>{point}</li>
+						{/each}
+					</ol>
+				{/if}
+				{#if data.summary.moral}
+					<h3 class="label">La morale</h3>
+					<p>{data.summary.moral}</p>
+				{/if}
+				<p class="note">
+					Generato con IA. Consulta la fonte per il contesto.
+					{#if usage}
+						<br />{usage.model}: {tokens(usage.input)} token in ingresso{usage.cached
+							? ` (${tokens(usage.cached)} dalla cache)`
+							: ''}, {tokens(usage.output)} in uscita{usage.costUsd
+							? ` · ${usage.costUsd.toLocaleString('it-IT', { maximumFractionDigits: 3 })} $ a prezzi API`
+							: ''}
+					{/if}
+				</p>
+				<form method="POST" action="?/resummarize" {@attach enhance()}>
+					<button class="small redo">↻ Rifai il riassunto</button>
+				</form>
+			{:else if article.summary_status === 'pending'}
+				<p class="muted">Sto leggendo l'articolo e preparando il riassunto…</p>
+			{:else if article.summary_status === 'failed'}
+				<p class="error">Riassunto non riuscito: {data.summaryError}</p>
+				<form method="POST" action="?/summarize" {@attach enhance(queueSummary)}>
+					<button>Riprova</button>
+				</form>
 			{/if}
-			<h3 class="label">In breve</h3>
-			<p>{data.summary.tldr}</p>
-			{#if data.summary.points.length}
-				<h3 class="label">Concetti chiave</h3>
-				<ol>
-					{#each data.summary.points as point, i (i)}
-						<li><span class="n">{number(i)}</span>{point}</li>
+		</section>
+	{/if}
+
+	<!-- Questions need something to talk about: shown once there is a summary. -->
+	{#if data.summary || data.messages.length}
+		<section class="chat">
+			<h2 class="label">Domande</h2>
+			{#each data.messages as message (message.id)}
+				<div class={['message', message.role]}>
+					{#each message.content.split(/\n\s*\n/) as paragraph, i (i)}
+						<p>{paragraph}</p>
 					{/each}
-				</ol>
+					{#if message.role === 'assistant'}
+						<Speak text={message.content} title="Risposta · {article.title}" />
+					{/if}
+				</div>
+			{/each}
+			{#if data.answering}
+				<p class="muted">Sto pensando…</p>
 			{/if}
-			{#if data.summary.moral}
-				<h3 class="label">La morale</h3>
-				<p>{data.summary.moral}</p>
+			<div bind:this={chatEnd}></div>
+
+			<form class="ask" method="POST" action="?/ask" {@attach enhance()}>
+				<textarea
+					name="question"
+					rows="1"
+					placeholder="Chiedi qualcosa su questo articolo"
+					required
+					onkeydown={(event) => {
+						if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+							event.currentTarget.form?.requestSubmit();
+						}
+					}}
+				></textarea>
+				<button disabled={data.answering}>Chiedi</button>
+			</form>
+			{#if form?.error}
+				<p class="error">{form.error}</p>
 			{/if}
-			<p class="note">
-				Generato con IA. Consulta la fonte per il contesto.
-				{#if usage}
-					<br />{usage.model}: {tokens(usage.input)} token in ingresso{usage.cached
-						? ` (${tokens(usage.cached)} dalla cache)`
-						: ''}, {tokens(usage.output)} in uscita{usage.costUsd
-						? ` · ${usage.costUsd.toLocaleString('it-IT', { maximumFractionDigits: 3 })} $ a prezzi API`
-						: ''}
-				{/if}
-			</p>
-			<form method="POST" action="?/resummarize" {@attach enhance()}>
-				<button class="small redo">↻ Rifai il riassunto</button>
-			</form>
-		{:else if article.summary_status === 'pending'}
-			<p class="muted">Sto leggendo l'articolo e preparando il riassunto…</p>
-		{:else if article.summary_status === 'failed'}
-			<p class="error">Riassunto non riuscito: {data.summaryError}</p>
-			<form method="POST" action="?/summarize" {@attach enhance()}>
-				<button>Riprova</button>
-			</form>
-		{:else}
-			<form method="POST" action="?/summarize" {@attach enhance()}>
-				<button class="wide"><Icon name="sparkle" size={16} /> Crea riassunto</button>
-			</form>
-		{/if}
-	</section>
-
-	<section class="chat">
-		<h2 class="label">Domande</h2>
-		{#each data.messages as message (message.id)}
-			<div class={['message', message.role]}>
-				{#each message.content.split(/\n\s*\n/) as paragraph, i (i)}
-					<p>{paragraph}</p>
-				{/each}
-				{#if message.role === 'assistant'}
-					<Speak text={message.content} title="Risposta · {article.title}" />
-				{/if}
-			</div>
-		{/each}
-		{#if data.answering}
-			<p class="muted">Sto pensando…</p>
-		{/if}
-		<div bind:this={chatEnd}></div>
-
-		<form class="ask" method="POST" action="?/ask" {@attach enhance()}>
-			<textarea
-				name="question"
-				rows="1"
-				placeholder="Chiedi qualcosa su questo articolo"
-				required
-				onkeydown={(event) => {
-					if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-						event.currentTarget.form?.requestSubmit();
-					}
-				}}
-			></textarea>
-			<button disabled={data.answering}>Chiedi</button>
-		</form>
-		{#if form?.error}
-			<p class="error">{form.error}</p>
-		{/if}
-	</section>
+		</section>
+	{/if}
 </article>
 
 <style>
@@ -179,7 +207,7 @@
 	.cover {
 		display: block;
 		width: 100%;
-		max-height: 320px;
+		max-height: 200px;
 		margin-top: 0.75rem;
 		object-fit: cover;
 		border-radius: 10px;
@@ -200,24 +228,40 @@
 		line-height: 1.6;
 	}
 
+	/* One row of buttons sized to their label; the read toggle on the right. */
 	.buttons {
-		display: grid;
-		grid-template-columns: 1fr 1fr;
-		gap: 0.6rem;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem;
+		align-items: center;
 		margin-top: 1.5rem;
 	}
 
-	.buttons form,
+	.buttons a,
 	.buttons button {
-		display: flex;
-		width: 100%;
-	}
-
-	.buttons button {
-		justify-content: center;
+		display: inline-flex;
 		align-items: center;
 		gap: 0.4rem;
-		padding: 0.85rem 1rem;
+		height: 2.25rem;
+		padding: 0 0.85rem;
+		font-size: 0.9rem;
+	}
+
+	.outline {
+		border: 1px solid var(--border);
+		border-radius: 8px;
+		color: inherit;
+		font-weight: 500;
+		text-decoration: none;
+	}
+
+	.status {
+		margin-left: auto;
+	}
+
+	.status button[aria-pressed='true'] {
+		border-color: var(--accent);
+		color: var(--accent);
 	}
 
 	.summary {
@@ -282,13 +326,8 @@
 		margin-top: 0.75rem;
 	}
 
-	.wide {
-		display: flex;
-		justify-content: center;
-		align-items: center;
-		gap: 0.4rem;
-		width: 100%;
-		padding: 0.85rem;
+	.summarize {
+		color: var(--accent);
 	}
 
 	.chat {
@@ -333,14 +372,12 @@
 
 	textarea {
 		flex: 1;
-		min-height: 2.75rem;
+		min-height: 2.25rem;
 		resize: vertical;
 	}
 
 	/* Same height as the one-line textarea, not stretched by the form. */
 	.ask button {
 		flex-shrink: 0;
-		height: 2.75rem;
-		padding: 0 1.1rem;
 	}
 </style>

@@ -1,6 +1,5 @@
 import { getDb } from '../db.js';
 import { retentionCutoff } from '../maintenance.js';
-import { scheduleTagging } from '../tags.js';
 import { parseFeed } from './parse.js';
 
 type SourceRow = {
@@ -37,9 +36,13 @@ async function fetchSource(source: SourceRow) {
 		const feed = parseFeed(await response.text(), response.url || source.url);
 
 		const insert = db.prepare(
-			`INSERT INTO articles (source_id, guid, url, title, author, published_at, content, image_url)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+			`INSERT INTO articles (source_id, guid, url, comments_url, title, author, published_at, content, image_url)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (source_id, guid) DO NOTHING`
+		);
+		// Articles stored before comments_url existed get it when the feed lists them again.
+		const setComments = db.prepare(
+			'UPDATE articles SET comments_url = ? WHERE source_id = ? AND guid = ? AND comments_url IS NULL'
 		);
 		// Items older than the retention period are skipped: otherwise a feed with
 		// a long history would bring back every day the read articles just deleted.
@@ -54,6 +57,7 @@ async function fetchSource(source: SourceRow) {
 						source.id,
 						item.guid,
 						item.url,
+						item.commentsUrl,
 						item.title,
 						item.author,
 						item.publishedAt ?? now,
@@ -61,6 +65,7 @@ async function fetchSource(source: SourceRow) {
 						item.imageUrl
 					).changes
 				);
+				if (item.commentsUrl) setComments.run(item.commentsUrl, source.id, item.guid);
 			}
 			db.prepare(
 				`UPDATE sources
@@ -91,9 +96,7 @@ const SELECT = 'SELECT id, url, etag, last_modified FROM sources WHERE enabled =
 
 export async function fetchSourceById(id: number) {
 	const source = getDb().prepare(`${SELECT} AND id = ?`).get(id) as SourceRow | undefined;
-	const added = source ? await fetchSource(source) : 0;
-	if (added) scheduleTagging();
-	return added;
+	return source ? await fetchSource(source) : 0;
 }
 
 let running = false;
@@ -108,9 +111,7 @@ export async function fetchDue(all = false) {
 		const sources = getDb()
 			.prepare(`${SELECT} ${all ? '' : 'AND (last_fetched_at IS NULL OR last_fetched_at < ?)'}`)
 			.all(...(all ? [] : [cutoff])) as SourceRow[];
-		let added = 0;
-		for (const source of sources) added += await fetchSource(source);
-		if (added) scheduleTagging();
+		for (const source of sources) await fetchSource(source);
 	} finally {
 		running = false;
 	}

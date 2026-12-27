@@ -1,15 +1,30 @@
 import { expect, test } from 'vitest';
-import { listParams, listUrl, parseListQuery } from './articles.js';
+import { listParams, listUrl, originalUrl, parseIds, parseListQuery, webUrl } from './articles.js';
 
 test('list query from the URL, with safe defaults', () => {
-	expect(parseListQuery(new URLSearchParams('status=read&tag=3&source=7'))).toEqual({ status: 'read', tag: 3, source: 7 });
-	expect(parseListQuery(new URLSearchParams('status=x&tag=-1&source=1.5'))).toEqual({ status: 'unread', tag: null, source: null });
-	expect(parseListQuery(new URLSearchParams(''))).toEqual({ status: 'unread', tag: null, source: null });
+	expect(parseListQuery(new URLSearchParams('status=done&q=+ai+&source=7'))).toEqual({ status: 'done', q: 'ai', source: 7 });
+	expect(parseListQuery(new URLSearchParams('status=x&q=+&source=1.5'))).toEqual({ status: 'inbox', q: null, source: null });
+	expect(parseListQuery(new URLSearchParams(''))).toEqual({ status: 'inbox', q: null, source: null });
 });
 
 test('list URLs leave defaults out and round-trip', () => {
-	const query = { status: 'read' as const, tag: 3, source: null };
-	expect(listUrl(query)).toBe('/?status=read&tag=3');
-	expect(listUrl(query, { tag: null, status: 'unread' })).toBe('/');
+	const query = { status: 'done' as const, q: 'pipì di notte', source: null };
+	expect(listUrl(query)).toBe('/?status=done&q=pip%C3%AC+di+notte');
+	expect(listUrl(query, { q: null, status: 'inbox' })).toBe('/');
 	expect(parseListQuery(listParams(query))).toEqual(query);
+});
+
+test('the discussion for "o", the original for the title, each falling back to the other', () => {
+	const both = { url: 'https://blog.example/post', comments_url: 'https://news.example/item?id=1' };
+	expect([webUrl(both), originalUrl(both)]).toEqual([both.comments_url, both.url]);
+	const onlyUrl = { url: both.url, comments_url: null };
+	expect([webUrl(onlyUrl), originalUrl(onlyUrl)]).toEqual([both.url, both.url]);
+	const onlyComments = { url: null, comments_url: both.comments_url };
+	expect([webUrl(onlyComments), originalUrl(onlyComments)]).toEqual([both.comments_url, both.comments_url]);
+});
+
+test('ids from a list: positive integers only, capped', () => {
+	expect(parseIds('3,1,,x,-2,1.5,7')).toEqual([3, 1, 7]);
+	expect(parseIds(null)).toEqual([]);
+	expect(parseIds('1,2,3', 2)).toEqual([1, 2]);
 });
