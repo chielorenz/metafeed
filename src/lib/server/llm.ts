@@ -3,7 +3,7 @@ import { askCli, type Answer, type Provider } from './llm-cli.js';
 
 export { extractJson, type Usage } from './llm-cli.js';
 
-// One model per provider, for summaries, chat and recap.
+// One model per provider, for summaries and recap.
 const models: Record<Provider, string> = { claude: CLAUDE_MODEL, codex: CODEX_MODEL };
 
 type AskOptions = { system: string; web?: boolean };

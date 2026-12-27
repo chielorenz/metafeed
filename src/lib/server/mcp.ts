@@ -3,7 +3,6 @@
 // A new SDK server per request (stateless), as in tens.
 import { createMcpHandler, fromJsonSchema, McpServer, type JsonSchemaType } from '@modelcontextprotocol/server';
 import { getArticleDetails, getArticleItem, likePattern, searchCondition, setStatus } from './articles.js';
-import { getMessages } from './chat.js';
 import { getDb } from './db.js';
 import { json, resourceOf, SCOPE, verifyAccessToken } from './oauth.js';
 import { getRecap as findRecap } from './recap.js';
@@ -138,8 +137,7 @@ function getArticle(origin: string, args: Args) {
 		feed_text: details.text,
 		summary_status: item.summary_status,
 		summary: readable(details.summary),
-		summary_error: details.summaryError ?? undefined,
-		questions: getMessages(item.id).map(({ role, content }) => ({ role, content }))
+		summary_error: details.summaryError ?? undefined
 	};
 }
 
@@ -216,7 +214,7 @@ function createServer(origin: string) {
 	);
 	tool(
 		'get_article',
-		'Read one article: feed text, AI summary (verdict, tldr, points, moral) and past questions. Pass its id, or a url (a Metafeed link or the original article URL).',
+		'Read one article: feed text, AI summary (verdict, tldr, points, moral). Pass its id, or a url (a Metafeed link or the original article URL).',
 		object({ id: { type: 'integer' }, url: string }),
 		true,
 		(args) => getArticle(origin, args)

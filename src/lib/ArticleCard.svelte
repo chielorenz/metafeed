@@ -2,6 +2,7 @@
 	import { listUrl, originalUrl, type ArticleItem, type ListQuery } from './articles.js';
 	import { timeAgo } from './dates.js';
 	import Icon from './Icon.svelte';
+	import ShareButton from './ShareButton.svelte';
 	import { player, summaryTrack } from './player.svelte.js';
 	import { Swipe } from './swipe.svelte.js';
 
@@ -169,21 +170,17 @@
 		</div>
 
 		<div class="foot">
-			<!-- Always visible: the swipes are shortcuts for the same buttons. Archive
-			     is always last, in the same place on every card. ✦ asks for the
-			     summary, then shows its state and opens it. -->
+			<!-- Always visible: the swipes are shortcuts for the same buttons. On
+			     the left what to do with it (archive, always first; ✦ asks for the
+			     summary, then shows its state and opens it); on the right where to
+			     read it (discussion, original, its page here) and share. -->
 			<span class="actions">
-				{#if article.comments_url}
-					<a
-						class="icon-button"
-						href={article.comments_url}
-						target="_blank"
-						rel="noopener noreferrer"
-						title="Apri la discussione (o)"
-						draggable="false"
-						onclick={onread}><Icon name="comment" size={18} /></a
-					>
-				{/if}
+				<button
+					class="icon-button"
+					title={article.status === 'done' ? 'Rimetti in lista (e)' : 'Archivia (e)'}
+					aria-pressed={article.status === 'done'}
+					onclick={onarchive}><Icon name="archive" size={18} /></button
+				>
 				{#if article.summary_status}
 					<a
 						class={['icon-button', 'ai', article.summary_status]}
@@ -197,12 +194,36 @@
 						><Icon name="sparkle" size={18} /></button
 					>
 				{/if}
-				<button
-					class="icon-button"
-					title={article.status === 'done' ? 'Rimetti in lista (e)' : 'Archivia (e)'}
-					aria-pressed={article.status === 'done'}
-					onclick={onarchive}><Icon name="archive" size={18} /></button
+			</span>
+			<span class="actions read">
+				{#if article.comments_url}
+					<a
+						class="icon-button"
+						href={article.comments_url}
+						target="_blank"
+						rel="noopener noreferrer"
+						title="Apri la discussione (o)"
+						draggable="false"
+						onclick={onread}><Icon name="comment" size={18} /></a
+					>
+				{/if}
+				{#if article.url && article.url !== article.comments_url}
+					<a
+						class="icon-button"
+						href={article.url}
+						target="_blank"
+						rel="noopener noreferrer"
+						title="Apri l'originale"
+						draggable="false"
+						onclick={onread}><Icon name="external" size={17} /></a
+					>
+				{/if}
+				<!-- The article's page in Metafeed (summary, listening), the one whose
+				     link "Condividi" copies. -->
+				<a class="icon-button" {href} title="Apri in Metafeed" draggable="false" onclick={onread}
+					><Icon name="book" size={18} /></a
 				>
+				<ShareButton id={article.id} />
 			</span>
 		</div>
 	</div>
@@ -314,7 +335,10 @@
 
 	.actions {
 		display: flex;
-		gap: 0.35rem;
+		margin-left: var(--edge);
+	}
+
+	.actions.read {
 		margin-left: auto;
 		margin-right: var(--edge);
 	}

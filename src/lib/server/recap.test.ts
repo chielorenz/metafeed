@@ -1,7 +1,7 @@
 import { beforeEach, expect, test, vi } from 'vitest';
 import { getDb } from './db.js';
 import { runJobs } from './jobs.js';
-import { archiveRecap, getRecap, requestRecap, restoreArchived, scheduleRecap, setupRecap } from './recap.js';
+import { getRecap, requestRecap, scheduleRecap, setupRecap } from './recap.js';
 import { addArticle, addSource } from './test-data.js';
 
 // The LLM answers with whatever the test sets here, and records what it got.
@@ -72,7 +72,7 @@ test('written from what is still to read; picks the LLM made up are dropped', as
 	expect(llm.prompt).not.toContain('Già letto');
 	expect(llm.prompt).not.toContain('Archiviato');
 	const recap = getRecap()!;
-	expect(recap).toMatchObject({ status: 'done', text: 'Il riassunto.', speech: 'Da ascoltare', inList: [toRead] });
+	expect(recap).toMatchObject({ status: 'done', text: 'Il riassunto.', speech: 'Da ascoltare' });
 	expect(recap.picks.map((p) => p.article.id)).toEqual([toRead]);
 });
 
@@ -122,24 +122,4 @@ test('at the set times it refreshes, only if there is something new to read', ()
 	scheduleRecap(TIMES, at('20:00'));
 	scheduleRecap(TIMES, at('20:05'));
 	expect(jobs()).toBe(1);
-});
-
-test('archiving the recap archives what it covers that is still in the list', () => {
-	const source = addSource();
-	const a = addArticle(source);
-	const b = addArticle(source, { readAt: '2026-12-27T09:00:00Z' });
-	const c = addArticle(source, { status: 'done' });
-	const later = addArticle(source);
-	written([a, b, c]);
-
-	expect(getRecap()?.inList).toEqual([a, b]);
-	expect(archiveRecap()).toEqual([a, b]);
-	expect(getRecap()?.inList).toEqual([]);
-	const status = (id: number) => (getDb().prepare('SELECT status FROM articles WHERE id = ?').get(id) as { status: string }).status;
-	expect(status(later)).toBe('inbox');
-
-	// Undo: the ones it archived are back in the list; c, archived before, is not touched.
-	restoreArchived([a, b]);
-	expect([a, b, c].map(status)).toEqual(['inbox', 'inbox', 'done']);
-	expect(getRecap()?.inList).toEqual([a, b]);
 });

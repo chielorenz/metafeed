@@ -8,7 +8,7 @@
 	import { timeAgo } from '#lib/dates.js';
 	import type { PageProps, SubmitFunction } from './$types';
 
-	let { data, form }: PageProps = $props();
+	let { data }: PageProps = $props();
 
 	let article = $derived(data.article);
 	// The image URL that failed to load (the component may show another article later).
@@ -24,7 +24,7 @@
 		};
 	};
 
-	let waiting = $derived(article.summary_status === 'pending' || data.answering);
+	let waiting = $derived(article.summary_status === 'pending');
 
 	// While the LLM works, reload the page data every few seconds.
 	$effect(() => {
@@ -37,12 +37,6 @@
 	let usage = $derived(data.summary?.usage);
 
 	let summaryText = $derived(data.summary ? summarySpeech(data.summary) : '');
-
-	let chatEnd: HTMLElement | undefined = $state();
-	$effect(() => {
-		void data.messages.length;
-		chatEnd?.scrollIntoView({ block: 'nearest' });
-	});
 
 	const number = (i: number) => String(i + 1).padStart(2, '0');
 </script>
@@ -149,44 +143,6 @@
 		</section>
 	{/if}
 
-	<!-- Questions need something to talk about: shown once there is a summary. -->
-	{#if data.summary || data.messages.length}
-		<section class="chat">
-			<h2 class="label">Domande</h2>
-			{#each data.messages as message (message.id)}
-				<div class={['message', message.role]}>
-					{#each message.content.split(/\n\s*\n/) as paragraph, i (i)}
-						<p>{paragraph}</p>
-					{/each}
-					{#if message.role === 'assistant'}
-						<Speak text={message.content} title="Risposta · {article.title}" />
-					{/if}
-				</div>
-			{/each}
-			{#if data.answering}
-				<p class="muted">Sto pensando…</p>
-			{/if}
-			<div bind:this={chatEnd}></div>
-
-			<form class="ask" method="POST" action="?/ask" {@attach enhance()}>
-				<textarea
-					name="question"
-					rows="1"
-					placeholder="Chiedi qualcosa su questo articolo"
-					required
-					onkeydown={(event) => {
-						if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-							event.currentTarget.form?.requestSubmit();
-						}
-					}}
-				></textarea>
-				<button disabled={data.answering}>Chiedi</button>
-			</form>
-			{#if form?.error}
-				<p class="error">{form.error}</p>
-			{/if}
-		</section>
-	{/if}
 </article>
 
 <style>
@@ -319,56 +275,5 @@
 
 	.summarize {
 		color: var(--accent);
-	}
-
-	.chat {
-		margin-top: 2.5rem;
-	}
-
-	.chat .label {
-		margin-bottom: 0.75rem;
-	}
-
-	.message {
-		margin-bottom: 0.75rem;
-		padding: 0.6rem 0.85rem;
-		border-radius: 8px;
-	}
-
-	.message p {
-		margin: 0.25rem 0 0.5rem;
-		white-space: pre-wrap;
-	}
-
-	.message.user {
-		margin-left: 2rem;
-		background: var(--accent-soft);
-	}
-
-	.message.assistant {
-		background: var(--surface);
-	}
-
-	.message.error {
-		color: var(--danger);
-		border: 1px solid var(--danger);
-	}
-
-	.ask {
-		display: flex;
-		gap: 0.5rem;
-		align-items: flex-end;
-		margin-top: 0.75rem;
-	}
-
-	textarea {
-		flex: 1;
-		min-height: 2.25rem;
-		resize: vertical;
-	}
-
-	/* Same height as the one-line textarea, not stretched by the form. */
-	.ask button {
-		flex-shrink: 0;
 	}
 </style>

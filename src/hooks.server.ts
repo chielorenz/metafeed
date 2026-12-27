@@ -2,7 +2,6 @@ import { redirect } from '@sveltejs/kit';
 import type { Handle } from '@sveltejs/kit/hooks';
 import { building } from '$app/env';
 import { hasSession } from '#lib/server/auth.js';
-import { setupChat } from '#lib/server/chat.js';
 import { getDb } from '#lib/server/db.js';
 import { startWorker } from '#lib/server/jobs.js';
 import { setupRecap } from '#lib/server/recap.js';
@@ -17,7 +16,6 @@ import { downloadVoiceModel } from '#lib/server/voice.js';
 if (!building) {
 	getDb();
 	setupSummarize();
-	setupChat();
 	setupRecap();
 	startWorker();
 	startSchedule();

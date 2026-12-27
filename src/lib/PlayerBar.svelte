@@ -111,8 +111,11 @@
 		z-index: 15;
 	}
 
+	/* Title (and note) in the middle of the bar's height: the button is taller
+	   than one line (the controls' height). */
 	.info {
 		display: grid;
+		align-content: center;
 		flex: 1;
 		min-width: 0;
 		padding: 0.2rem 0;

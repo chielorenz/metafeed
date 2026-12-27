@@ -2,9 +2,9 @@
 // (in the list, never opened, arrived in the last 48 hours), refreshed at set
 // times when new articles arrived, or by hand.
 import { localDate } from '../dates.js';
-import { getArticleItems, setStatus } from './articles.js';
+import { getArticleItems } from './articles.js';
 import { plainText } from './feeds/parse.js';
-import { getDb, NOW, placeholders } from './db.js';
+import { getDb, NOW } from './db.js';
 import { enqueue, registerJob } from './jobs.js';
 import { ask, extractJson } from './llm.js';
 import { SPEECH_RULES } from './speech.js';
@@ -164,33 +164,6 @@ export function getRecap() {
 		generatedAt: recap.generated_at,
 		picks,
 		/** How many articles it covers. */
-		covered: ids(recap.articles).length,
-		/** Of the articles it covers, those still in the list. */
-		inList: inList(ids(recap.articles))
+		covered: ids(recap.articles).length
 	};
-}
-
-function inList(articles: number[]) {
-	if (!articles.length) return [];
-	const rows = getDb()
-		.prepare(`SELECT id FROM articles WHERE status = 'inbox' AND id IN (${placeholders(articles.length)}) ORDER BY id`)
-		.all(...articles) as { id: number }[];
-	return rows.map((r) => r.id);
-}
-
-/** Undo of archiveRecap: puts those articles back in the list (only the archived ones). */
-export function restoreArchived(articles: number[]) {
-	const some = articles.slice(0, MAX_ARTICLES);
-	if (!some.length) return;
-	getDb()
-		.prepare(`UPDATE articles SET status = 'inbox', archived_at = NULL WHERE status = 'done' AND id IN (${placeholders(some.length)})`)
-		.run(...some);
-}
-
-/** Archives the articles the recap covers that are still in the list; returns them, for undo. */
-export function archiveRecap() {
-	const recap = row();
-	const archived = inList(ids(recap?.articles ?? null));
-	for (const id of archived) setStatus(id, 'done');
-	return archived;
 }

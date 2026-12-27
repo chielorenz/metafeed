@@ -1,7 +1,6 @@
 import { error, fail } from '@sveltejs/kit';
 import { STATUSES, type Status } from '#lib/articles.js';
 import { getArticleDetails, getArticleItem, markRead, setStatus } from '#lib/server/articles.js';
-import { askQuestion, getMessages, isAnswering } from '#lib/server/chat.js';
 import { redoSummary, requestSummary } from '#lib/server/summarize.js';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -24,9 +23,7 @@ export const load: PageServerLoad = ({ params }) => {
 		summary: details.summary,
 		summaryError: details.summaryError,
 		// The beginning of the feed text, as on the card.
-		excerpt: article.excerpt,
-		messages: getMessages(id),
-		answering: isAnswering(id)
+		excerpt: article.excerpt
 	};
 };
 
@@ -43,11 +40,5 @@ export const actions = {
 
 	resummarize: async ({ params }) => {
 		redoSummary(articleId(params));
-	},
-
-	ask: async ({ params, request }) => {
-		const question = String((await request.formData()).get('question') ?? '').trim();
-		if (!question) return fail(400, { error: 'Scrivi una domanda.' });
-		askQuestion(articleId(params), question.slice(0, 2000));
 	}
 } satisfies Actions;

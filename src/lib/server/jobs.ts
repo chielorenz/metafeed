@@ -55,10 +55,3 @@ export function startWorker() {
 	void runJobs();
 }
 
-// Latest job of a type for a payload (to show "in progress" / "failed" in the UI).
-export function lastJobStatus(type: string, payload: object) {
-	const row = getDb()
-		.prepare('SELECT status FROM jobs WHERE type = ? AND payload = ? ORDER BY id DESC LIMIT 1')
-		.get(type, JSON.stringify(payload)) as { status: string } | undefined;
-	return row?.status ?? null;
-}

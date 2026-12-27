@@ -1,7 +1,7 @@
 <script lang="ts">
 	// The recap: what is still to read, in brief, to read or listen to, with the
 	// articles not to miss. It refreshes by itself at set times; ⟳ refreshes it
-	// now. At the end, the articles it covers can be archived all at once.
+	// now.
 	import { enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
 	import { originalUrl, sendRead } from '#lib/articles.js';
@@ -12,7 +12,7 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import type { PageProps } from './$types';
 
-	let { data, form }: PageProps = $props();
+	let { data }: PageProps = $props();
 
 	let recap = $derived(data.recap);
 	let pending = $derived(recap?.status === 'pending');
@@ -41,7 +41,6 @@
 		sendRead(id);
 	}
 
-	let archived = $derived(form && 'archived' in form ? (form.archived ?? []) : []);
 	const articles = (n: number) => count(n, 'articolo', 'articoli');
 </script>
 
@@ -137,18 +136,6 @@
 					</li>
 				{/each}
 			</ul>
-		{/if}
-
-		<!-- Done with it: clear the list of what it covers (undo right after). -->
-		{#if archived.length}
-			<form class="done" method="POST" action="?/restore" {@attach enhance()}>
-				<input type="hidden" name="ids" value={archived.join(',')} />
-				Archiviati {articles(archived.length)} · <button class="link">Annulla</button>
-			</form>
-		{:else if recap.inList.length}
-			<form class="done" method="POST" action="?/archive" {@attach enhance()}>
-				<button>Archivia {recap.inList.length === 1 ? "l'articolo" : `i ${recap.inList.length} articoli`} del recap</button>
-			</form>
 		{/if}
 		</div>
 	{/if}
@@ -258,11 +245,5 @@
 		margin: 0.25rem 0 0;
 		color: var(--muted);
 		font-size: 0.92rem;
-	}
-
-	.done {
-		margin: 1.5rem 0 3rem;
-		color: var(--muted);
-		font-size: 0.9rem;
 	}
 </style>

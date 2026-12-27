@@ -24,11 +24,11 @@ export const variables = defineEnvVars({
 		}
 	},
 	CLAUDE_MODEL: {
-		description: 'Claude model for summaries, chat and recap',
+		description: 'Claude model for summaries and recap',
 		schema: (value) => value || 'sonnet'
 	},
 	CODEX_MODEL: {
-		description: 'Codex model for summaries, chat and recap (empty: Codex default)',
+		description: 'Codex model for summaries and recap (empty: Codex default)',
 		schema: (value) => value ?? ''
 	},
 	RECAP_TIMES: {

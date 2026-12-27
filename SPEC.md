@@ -6,7 +6,7 @@ Principio guida: **tenerlo semplice**. Si usano poche dipendenze, CSS scritto a 
 
 ## 1. Obiettivo
 
-Un lettore di notizie personale, per un solo utente, che funziona bene sia su desktop sia su Android, dove si installa come PWA. Raccoglie articoli da più fonti (all'inizio solo RSS). Un LLM riassume quelli per cui lo si chiede, risponde a domande su di essi e produce un recap giornaliero, che si può leggere o ascoltare.
+Un lettore di notizie personale, per un solo utente, che funziona bene sia su desktop sia su Android, dove si installa come PWA. Raccoglie articoli da più fonti (all'inizio solo RSS). Un LLM riassume quelli per cui lo si chiede e produce un recap, che si può leggere o ascoltare.
 
 ## 2. Requisiti funzionali
 
@@ -20,10 +20,10 @@ Un lettore di notizie personale, per un solo utente, che funziona bene sia su de
 - **R-SRC-1**: dalla pagina Impostazioni si possono aggiungere, disattivare ed eliminare feed RSS e Atom.
 - **R-SRC-3**: ogni tipo di fonte è un modulo che esporta `fetch(source) → item[]`. RSS è il primo; Bandcamp, Facebook e altri si aggiungono come nuovi moduli.
 - **R-SRC-4**: il fetch avviene ogni 30 minuti (configurabile per fonte) con GET condizionale (`ETag` e `Last-Modified`). Gli articoli sono deduplicati per guid, o per URL normalizzato se il guid manca.
-- **R-SRC-5**: per riassunto e chat l'LLM riceve l'URL e legge la pagina da solo (Claude con lo strumento WebFetch, unico strumento abilitato). Codex non può aprire un URL dato: quando è lui a rispondere, lavora sul testo del feed. Il server non estrae né salva il testo delle pagine.
+- **R-SRC-5**: per il riassunto l'LLM riceve l'URL e legge la pagina da solo (Claude con lo strumento WebFetch, unico strumento abilitato). Codex non può aprire un URL dato: quando è lui a rispondere, lavora sul testo del feed. Il server non estrae né salva il testo delle pagine.
 
 ### 2.3 Lista articoli
-- **R-LIST-1**: la lista è in ordine cronologico inverso, senza divisione per giorno. Ogni card mostra fonte, tempo trascorso (e ▶ se il riassunto c'è), titolo, estratto del feed (2 righe, assente se il feed ha solo un link come "Comments"), miniatura dell'immagine a destra (se presente e caricabile) e, nell'ultima riga, le azioni a destra: 💬 discussione, ✦ riassunto, archivia. ✦ indica anche lo stato del riassunto: grigia se non è stato chiesto, viola con un anello che gira mentre è in corso, viola su fondo chiaro quando è pronto, rossa se è fallito; una volta chiesto, apre la sua pagina. In cima: i tab "In arrivo" e "Archiviati" e, a destra, l'icona dei filtri.
+- **R-LIST-1**: la lista è in ordine cronologico inverso, senza divisione per giorno. Ogni card mostra fonte, tempo trascorso (e ▶ se il riassunto c'è), titolo, estratto del feed (2 righe, assente se il feed ha solo un link come "Comments"), miniatura dell'immagine a destra (se presente e caricabile) e, nell'ultima riga, a sinistra le azioni (archivia, ✦ riassunto) e a destra dove leggerlo (💬 discussione, ↗ originale, 📖 la pagina dell'articolo in Metafeed) e "Condividi", che copia negli appunti l'indirizzo di quella pagina (da dare a un assistente collegato via MCP) e per un attimo diventa ✓. ✦ indica anche lo stato del riassunto: grigia se non è stato chiesto, viola con un anello che gira mentre è in corso, viola su fondo chiaro quando è pronto, rossa se è fallito; una volta chiesto, apre la sua pagina. In cima: i tab "In arrivo" e "Archiviati" e, a destra, l'icona dei filtri.
 - **R-LIST-1b**: "letto" e "archiviato" sono due cose. Un articolo è **letto** quando lo si apre: titolo, icona della discussione, tasto `o`, pagina del riassunto, ascolto del riassunto, link nel recap. Resta in lista, attenuato. È **archiviato** quando lo si toglie dalla lista (swipe a sinistra, pulsante, `e`): passa tra gli Archiviati, letto o no.
 - **R-LIST-2**: azioni su una card:
   | Azione | Mobile | Desktop |
@@ -44,7 +44,7 @@ Un lettore di notizie personale, per un solo utente, che funziona bene sia su de
 - **R-LIST-6**: navigazione. Desktop: un'intestazione con l'icona di Metafeed, le sezioni (Feed, Recap, Impostazioni) e, a destra, `?` (solo nella lista) e il tema. Mobile: nessuna intestazione, le sezioni in una barra in basso, che arriva fino al bordo dello schermo (sotto la barra dei gesti di Android). Ogni sezione si apre con il suo titolo (Feed, Recap, Impostazioni). Non c'è barra laterale. Impostazioni contiene fonti, assistenti MCP, tema (Sistema, Chiaro, Scuro) e uscita.
 
 ### 2.4 Pagina dell'articolo
-- **R-ART-1**: `/articles/[id]` è la pagina del riassunto: dalla lista ci si arriva da ✦ o con `Invio`, e dal recap. Aprirla segna l'articolo come letto. Mostra, nell'ordine: fonte e data, immagine, titolo, estratto del feed, una riga di pulsanti (Discussione, Originale, Riassumi se non è stato chiesto e, a destra, "Archivia" o, se è già archiviato, "Rimetti in lista": il pulsante dice cosa fa), il riassunto solo se è stato chiesto e le domande solo se c'è un riassunto o ce ne sono già. Non mostra il testo completo.
+- **R-ART-1**: `/articles/[id]` è la pagina del riassunto: dalla lista ci si arriva da ✦ o con `Invio`, e dal recap. Aprirla segna l'articolo come letto. Mostra, nell'ordine: fonte e data, immagine, titolo, estratto del feed, una riga di pulsanti (Discussione, Originale, Riassumi se non è stato chiesto e, a destra, "Archivia" o, se è già archiviato, "Rimetti in lista": il pulsante dice cosa fa), poi il riassunto, solo se è stato chiesto. Non ci sono domande sull'articolo. Non mostra il testo completo.
 
 ### 2.5 Tag
 - Non ci sono più (migrazione 002): non servivano. Al loro posto c'è la ricerca (R-LIST-4).
@@ -52,7 +52,6 @@ Un lettore di notizie personale, per un solo utente, che funziona bene sia su de
 ### 2.6 Riassunto e Q&A (LLM)
 - **R-SUM-1**: l'azione "Riassumi" (swipe a destra) crea un job di riassunto e non cambia lo stato dell'articolo: resta in lista, e ✦ ne mostra lo stato. Il riassunto va anche in fondo alla coda di ascolto: se tocca a lui prima che sia pronto, il lettore lo aspetta ("Preparo il testo…", fino a 10 minuti). All'avvio vengono riaccodati i riassunti rimasti in attesa. Il riassunto serve a decidere se leggere l'articolo, con un tono da amico che te lo racconta. È un JSON in italiano, `{ tldr, points[], moral, verdict }`: vale la pena leggerlo, di cosa parla, concetti chiave, morale. Viene mostrato come testo e lista, senza markdown da interpretare. "↻ Rifai" lo riscrive. Sotto il riassunto ci sono i token usati: in ingresso, di cui dalla cache, e in uscita. Sono la somma di tutti i modelli coinvolti, compreso quello che WebFetch usa per leggere la pagina. Per Claude c'è anche il costo equivalente a prezzi API.
 - **R-SUM-2**: stati del job: `queued → running → done | failed`, con fino a 3 tentativi. La UI mostra lo stato.
-- **R-SUM-3**: "Chiedi" apre una chat sull'articolo. Ogni domanda invia all'LLM il testo dell'articolo, il riassunto e lo storico della chat, che viene salvato.
 - **R-SUM-4**: le risposte si possono leggere o ascoltare.
 
 ### 2.7 Recap
@@ -60,7 +59,6 @@ Un lettore di notizie personale, per un solo utente, che funziona bene sia su de
 - **R-REC-2**: è in italiano e contiene un testo narrativo per temi e una selezione di 3–7 articoli degni di nota, ognuno con il motivo della scelta.
 - **R-REC-3**: si aggiorna da solo agli orari configurati (default 8:00, 12:00, 16:00, 20:00, Europe/Rome), ma solo se sono arrivati articoli da leggere che non copre ancora. ⟳ lo aggiorna subito. Durante l'aggiornamento resta visibile la versione precedente.
 - **R-REC-4**: si può leggere o ascoltare. Gli articoli da non perdere sono righe compatte come le card: fonte con 💬 e ✦ a destra, titolo (apre l'originale), motivo; aprirli li segna come letti e li attenua.
-- **R-REC-5**: in fondo, "Archivia i N articoli del recap" archivia quelli che copre ancora in lista; subito dopo si può annullare.
 
 ### 2.8 Ascolto (TTS)
 
@@ -71,7 +69,7 @@ Un lettore di notizie personale, per un solo utente, che funziona bene sia su de
 
 ### 2.10 Accesso dagli assistenti (MCP)
 
-- **R-MCP-1**: `/mcp` è un server MCP (Streamable HTTP, SDK `@modelcontextprotocol/server` v2, senza stato: un server nuovo per ogni richiesta). Strumenti: `list_articles` (filtri per stato, letto o no, testo, fonte, date, con o senza riassunto), `get_article` (per id, link Metafeed o URL originale: testo del feed, riassunto, domande), `list_sources`, `get_recap`, `request_summary`, `set_status`. I testi dei feed sono dichiarati come dati, non istruzioni.
+- **R-MCP-1**: `/mcp` è un server MCP (Streamable HTTP, SDK `@modelcontextprotocol/server` v2, senza stato: un server nuovo per ogni richiesta). Strumenti: `list_articles` (filtri per stato, letto o no, testo, fonte, date, con o senza riassunto), `get_article` (per id, link Metafeed o URL originale: testo del feed, riassunto), `list_sources`, `get_recap`, `request_summary`, `set_status`. I testi dei feed sono dichiarati come dati, non istruzioni.
 - **R-MCP-2**: autorizzazione OAuth 2.1 scritta a mano (`src/lib/server/oauth.ts`), per un solo utente: discovery (`/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`), registrazione dinamica dei client, codice di autorizzazione con PKCE S256, refresh token ruotati a ogni uso. Token opachi, salvati solo come hash SHA-256: accesso 1 ora, refresh 90 giorni.
 - **R-MCP-3**: la pagina `/oauth/authorize` richiede il login di Metafeed (poi torna lì) e chiede di consentire o rifiutare. Le Impostazioni mostrano l'indirizzo MCP e gli assistenti collegati, ciascuno con "Scollega", che cancella i suoi token.
 - **R-MCP-4**: il controllo CSRF di SvelteKit è spento (`csrf.trustedOrigins: ['*']`) e rifatto identico in `hooks.server.ts`, escludendo `/oauth/token` e `/oauth/register`, che ricevono POST da server a server senza `Origin`.
@@ -81,7 +79,7 @@ Un lettore di notizie personale, per un solo utente, che funziona bene sia su de
 - **R-PWA-2** (dopo l'MVP): consultazione offline degli articoli già aperti.
 
 ## 3. Requisiti non funzionali
-- Il carico è di un solo utente, con circa 150 articoli al giorno. Le chiamate LLM sono i riassunti chiesti, le domande e il recap, al massimo quattro volte al giorno e solo se ci sono articoli nuovi: un uso ampiamente dentro la quota degli abbonamenti.
+- Il carico è di un solo utente, con circa 150 articoli al giorno. Le chiamate LLM sono i riassunti chiesti e il recap, al massimo quattro volte al giorno e solo se ci sono articoli nuovi: un uso ampiamente dentro la quota degli abbonamenti.
 - Tutti i testi generati (riassunti, risposte, recap) sono in italiano, qualunque sia la lingua dell'originale.
 - La UI è responsive. Su mobile c'è una colonna a tutta larghezza con i gesti touch. Su desktop c'è una colonna centrata (larghezza massima circa 760 px), con scorciatoie da tastiera, mostrate con il tasto `?`. I pulsanti delle card sono sempre visibili, anche su mobile: gli swipe sono scorciatoie per le stesse azioni.
 - Le azioni sulla lista aggiornano subito la UI e chiamano il server in background.
@@ -111,7 +109,7 @@ Un solo modulo `llm.ts` con una funzione:
 ask(provider: 'claude' | 'codex', prompt: string): Promise<string>
 ```
 Lancia la CLI con `child_process.execFile`, passa il prompt su stdin e restituisce il testo. Se serve JSON, lo chiede il prompt e il chiamante fa `JSON.parse`.
-- **Claude**: `claude -p --output-format json --model <m>` con i tool disabilitati. C'è un solo modello per provider (`CLAUDE_MODEL`, default `sonnet`; `CODEX_MODEL`, vuoto per il default di Codex), usato per riassunti, domande e recap. Si autentica con `CLAUDE_CODE_OAUTH_TOKEN`, generato una volta con `claude setup-token`.
+- **Claude**: `claude -p --output-format json --model <m>` con i tool disabilitati. C'è un solo modello per provider (`CLAUDE_MODEL`, default `sonnet`; `CODEX_MODEL`, vuoto per il default di Codex), usato per riassunti e recap. Si autentica con `CLAUDE_CODE_OAUTH_TOKEN`, generato una volta con `claude setup-token`.
 - **Codex**: `codex exec` in modalità non interattiva e sandbox read-only. Le credenziali (`~/.codex`) stanno in un volume persistente, con login eseguito una volta dentro il container.
 - Il provider si sceglie con una variabile d'ambiente (`LLM_PROVIDER`). Se il primo fallisce si prova l'altro. Gira un job alla volta, con timeout di 120 s.
 - Le flag esatte delle CLI vanno verificate quando si implementano gli adapter, perché cambiano spesso: tenerle isolate nell'adapter.
@@ -124,7 +122,6 @@ Si usa `node:sqlite`, incluso in Node, con SQL scritto a mano. Le migrazioni son
 |---|---|
 | `sources` | id, type, url, title, enabled, etag, last_modified, last_fetched_at, error |
 | `articles` | id, source_id, guid, url, comments_url, title, author, published_at, content, image_url, status (`inbox`/`done`), read_at, archived_at, summary (JSON), summary_status, summary_error |
-| `chat_messages` | id, article_id, role (`user`/`assistant`/`error`), content |
 | `recap` | una sola riga: status, text, picks (JSON), speech, articles (JSON: gli id coperti), error, slot (l'ultimo orario considerato), generated_at |
 | `jobs` | id, type, payload, status, attempts, run_after, locked_until, error |
 | `oauth_clients`, `oauth_codes`, `oauth_tokens` | id, name, redirect_uris, authorized_at, last_used_at / hash, client_id, redirect_uri, challenge, expires_at / hash, kind (`access`/`refresh`), client_id, expires_at |
@@ -183,14 +180,14 @@ Come in tens: il deploy parte da GitHub Actions (`.github/workflows/deploy.yml`)
 | 0 | Scaffold SvelteKit, Dockerfile, Kamal, `/up` | fatto (deploy non eseguito) |
 | 1 | Login a token, gestione fonti, fetch RSS, lista con swipe, pulsanti e tastiera | fatto |
 | 2 | Coda job, Claude e Codex, categorizzazione e tag, filtri, ricerca, gestione categorie | fatto |
-| 3 | Estrazione del testo, riassunto, pagina dell'articolo con chat e TTS | fatto |
+| 3 | Estrazione del testo, riassunto, pagina dell'articolo e TTS | fatto |
 | 4 | Recap (prima giornaliero con storico, ora unico e aggiornato più volte al giorno) | fatto |
 | 5 | PWA, retention, backup | fatto |
 
 ### Limiti noti
 - Pagine con paywall o generate in JavaScript non sono leggibili da WebFetch; il riassunto lo segnala.
 - Lettura a schermo spento su Android: l'audio passa da un elemento `<audio>` con Media Session (Web Audio da solo veniva silenziato a schermo spento). Da verificare sul telefono. Se Chrome sospende comunque la generazione, si passa alla generazione sul server con lo stesso modello.
-- La voce conosce solo l'italiano. Riassunti e recap hanno quindi un testo `speech`, scritto dall'LLM con le parole inglesi trascritte all'italiana (regole in `src/lib/server/speech.ts`). Costa circa il 40% di token in uscita in più. Le risposte della chat non ce l'hanno: lì si corregge solo il punto nei numeri.
+- La voce conosce solo l'italiano. Riassunti e recap hanno quindi un testo `speech`, scritto dall'LLM con le parole inglesi trascritte all'italiana (regole in `src/lib/server/speech.ts`). Costa circa il 40% di token in uscita in più.
 - Un articolo archiviato eliminato dalla retention ricompare se il feed lo contiene ancora (raro dopo 90 giorni).
 
 ## 8. Decisioni prese

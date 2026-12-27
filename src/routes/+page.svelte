@@ -571,6 +571,12 @@
 		border-bottom: 1px solid var(--border);
 	}
 
+	/* No divider under the last row of the list. */
+	li:last-child > .moved:last-child::after,
+	li:last-child > :global(.swipe .card::after) {
+		display: none;
+	}
+
 	.moved.selected {
 		box-shadow: inset 3px 0 0 var(--accent);
 	}
