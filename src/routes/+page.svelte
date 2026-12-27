@@ -1,10 +1,12 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import { fade } from 'svelte/transition';
+	import { SvelteSet } from 'svelte/reactivity';
 	import { goto, refreshAll } from '$app/navigation';
 	import ArticleCard from '#lib/ArticleCard.svelte';
 	import {
 		listParams,
+		listRows,
 		listUrl,
 		postArticle,
 		sendRead,
@@ -15,6 +17,7 @@
 	import Icon from '#lib/Icon.svelte';
 	import { help } from '#lib/help.svelte.js';
 	import { player, summaryTrack } from '#lib/player.svelte.js';
+	import { count } from '#lib/text.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -75,6 +78,26 @@
 	// is loaded again. `moved` is their order, for "u".
 	let moved = $state<number[]>([]);
 	const isMoved = (article: ArticleItem) => article.status !== data.query.status;
+
+	// Moved ones next to each other share one row, "N archiviati · Annulla"
+	// (the last one moved), which opens to show them one by one.
+	let rows = $derived(listRows(articles, isMoved));
+	const expanded = new SvelteSet<number>();
+	type Row = (typeof rows)[number];
+	// Its ids in the order they were moved.
+	const movedIn = (row: Row) => moved.filter((id) => row.items.some((a) => a.id === id));
+	const lastMoved = (row: Row) => row.items.find((a) => a.id === movedIn(row).at(-1)) ?? row.items[0];
+	// A row of moved ones keeps its key while it grows: the first one moved.
+	const rowKey = (row: Row) => (row.moved ? `moved-${movedIn(row)[0] ?? row.items[0].id}` : `article-${row.items[0].id}`);
+	const movedLabel = (n: number) =>
+		data.query.status === 'inbox' ? count(n, 'archiviato', 'archiviati') : count(n, 'rimesso in lista', 'rimessi in lista');
+	const isOpen = (row: Row) => row.items.length > 1 && row.items.some((a) => expanded.has(a.id));
+	function setOpen(row: Row, open: boolean) {
+		for (const a of row.items) {
+			if (open) expanded.add(a.id);
+			else expanded.delete(a.id);
+		}
+	}
 
 	function replace(article: ArticleItem) {
 		articles = articles.map((a) => (a.id === article.id ? article : a));
@@ -227,13 +250,16 @@
 		void data.articles;
 		loadFailed = false;
 		moved = [];
+		expanded.clear();
 	});
 
 	async function select(index: number) {
 		if (articles.length === 0) return;
 		selected = Math.max(0, Math.min(index, articles.length - 1));
 		await tick();
-		document.querySelector(`[data-index="${selected}"]`)?.scrollIntoView({ block: 'nearest' });
+		// Inside a closed row of moved ones: that row.
+		const rows = [...document.querySelectorAll<HTMLElement>('[data-index]')];
+		rows.findLast((row) => Number(row.dataset.index) <= selected)?.scrollIntoView({ block: 'nearest' });
 		if (selected === articles.length - 1 && hasMore) void loadMore();
 	}
 
@@ -381,24 +407,50 @@
 	</p>
 {:else}
 	<ul>
-		{#each articles as article, index (article.id)}
-			<li data-index={index}>
-				{#if isMoved(article)}
-					<!-- Moved out of this list: a thin row in its place, to undo it. -->
-					<div class={['moved', { selected: index === selected }]} in:fade={{ duration: 150 }}>
-						<span class="what">{article.status === 'done' ? 'Archiviato' : 'Rimesso in lista'}</span>
-						<span class="which">{article.title}</span>
-						<button onclick={() => restore(article)}>Annulla</button>
-					</div>
-				{:else}
+		{#each rows as row (rowKey(row))}
+			<li data-index={row.start}>
+				{#if !row.moved}
+					{const article = $derived(row.items[0])}
 					<ArticleCard
 						{article}
 						query={data.query}
-						selected={index === selected}
+						selected={row.start === selected}
 						onarchive={() => toggleArchive(article)}
 						onsummary={() => summarize(article)}
 						onread={() => read(article)}
 					/>
+				{:else if row.items.length > 1 && !isOpen(row)}
+					<!-- Several moved one after the other: one row, the same height
+					     however many, to undo the last one or open the group. -->
+					{const last = $derived(lastMoved(row))}
+					{const inside = $derived(selected >= row.start && selected < row.start + row.items.length)}
+					<div class={['moved', { selected: inside }]} in:fade={{ duration: 150 }}>
+						<button class="what count" onclick={() => setOpen(row, true)} aria-expanded="false" title="Mostrali">
+							{movedLabel(row.items.length)} <Icon name="down" size={14} />
+						</button>
+						<span class="which">{last.title}</span>
+						<button onclick={() => restore(last)} title="Annulla l'ultimo">Annulla</button>
+					</div>
+				{:else}
+					{#if row.items.length > 1}
+						<div class="moved">
+							<button class="what count" onclick={() => setOpen(row, false)} aria-expanded="true" title="Raggruppali">
+								{movedLabel(row.items.length)} <Icon name="up" size={14} />
+							</button>
+						</div>
+					{/if}
+					<!-- Moved out of this list: a thin row in its place, to undo it. -->
+					{#each row.items as article, i (article.id)}
+						<div
+							class={['moved', { selected: row.start + i === selected }]}
+							data-index={row.start + i}
+							in:fade={{ duration: 150 }}
+						>
+							<span class="what">{article.status === 'done' ? 'Archiviato' : 'Rimesso in lista'}</span>
+							<span class="which">{article.title}</span>
+							<button onclick={() => restore(article)}>Annulla</button>
+						</div>
+					{/each}
 				{/if}
 			</li>
 		{/each}
@@ -539,10 +591,21 @@
 
 	.moved button {
 		flex-shrink: 0;
+		min-height: 0;
 		padding: 0.3rem 0.6rem;
 		border: none;
 		background: none;
 		color: var(--accent);
 		font-weight: 600;
+	}
+
+	/* "N archiviati ▾": opens or closes the group. */
+	.moved button.count {
+		display: inline-flex;
+		gap: 0.25rem;
+		align-items: center;
+		padding: 0.3rem 0;
+		color: var(--fg);
+		font-weight: 500;
 	}
 </style>

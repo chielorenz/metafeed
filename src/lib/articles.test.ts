@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { listParams, listUrl, originalUrl, parseIds, parseListQuery, webUrl } from './articles.js';
+import { listParams, listRows, listUrl, originalUrl, parseIds, parseListQuery, webUrl } from './articles.js';
 
 test('list query from the URL, with safe defaults', () => {
 	expect(parseListQuery(new URLSearchParams('status=done&q=+ai+&source=7'))).toEqual({ status: 'done', q: 'ai', source: 7 });
@@ -27,4 +27,18 @@ test('ids from a list: positive integers only, capped', () => {
 	expect(parseIds('3,1,,x,-2,1.5,7')).toEqual([3, 1, 7]);
 	expect(parseIds(null)).toEqual([]);
 	expect(parseIds('1,2,3', 2)).toEqual([1, 2]);
+});
+
+test('archived articles next to each other share one row', () => {
+	// Upper case: moved out of the list.
+	const rows = listRows([...'aBCdEfGHI'], (c) => c === c.toUpperCase());
+	expect(rows.map((r) => [r.start, r.items.join(''), r.moved])).toEqual([
+		[0, 'a', false],
+		[1, 'BC', true],
+		[3, 'd', false],
+		[4, 'E', true],
+		[5, 'f', false],
+		[6, 'GHI', true]
+	]);
+	expect(listRows([], () => true)).toEqual([]);
 });

@@ -1,5 +1,6 @@
 <script lang="ts">
 	// Page to try the voice on any text, and see where and how fast it runs.
+	import { playerLog } from '#lib/player-log.svelte.js';
 	import Speak from '#lib/Speak.svelte';
 	import { forSpeech } from '#lib/speech.js';
 	import { loadVoice, loadWavEncoder } from '#lib/voice.js';
@@ -11,6 +12,13 @@
 	let info = $state('');
 	let measuring = $state(false);
 	let wav = $state<string>();
+	let copied = $state(false);
+
+	async function copyLog() {
+		await navigator.clipboard.writeText(playerLog.text());
+		copied = true;
+		setTimeout(() => (copied = false), 2000);
+	}
 
 	async function measure() {
 		measuring = true;
@@ -46,9 +54,50 @@
 </div>
 {#if info}<p class="muted">{info}</p>{/if}
 
+<section class="log">
+	<div class="head">
+		<h2 class="label">Registro del lettore</h2>
+		<button class="small" onclick={copyLog} disabled={!playerLog.entries.length}>{copied ? 'Copiato' : 'Copia'}</button>
+		<button class="small" onclick={() => playerLog.clear()} disabled={!playerLog.entries.length}>Svuota</button>
+	</div>
+	<p class="muted">
+		Cosa fa il lettore, con l'ora: per capire dove si ferma a schermo spento. "[nascosta]": la pagina non era
+		visibile.
+	</p>
+	{#if playerLog.entries.length}
+		<pre>{playerLog.text()}</pre>
+	{:else}
+		<p class="muted">Vuoto: ascolta qualcosa e torna qui.</p>
+	{/if}
+</section>
+
 <style>
 	textarea {
 		width: 100%;
+	}
+
+	.log {
+		margin-top: 2rem;
+	}
+
+	.log .head {
+		display: flex;
+		gap: 0.4rem;
+		align-items: center;
+	}
+
+	.log h2 {
+		margin: 0 auto 0 0;
+	}
+
+	pre {
+		overflow-x: auto;
+		padding: 0.75rem;
+		border-radius: 8px;
+		background: var(--surface);
+		font-size: 0.75rem;
+		line-height: 1.5;
+		white-space: pre-wrap;
 	}
 
 	.row {

@@ -102,3 +102,19 @@ export function listUrl(query: ListQuery, changes: Partial<ListQuery> = {}) {
 	const search = listParams({ ...query, ...changes }).toString();
 	return search ? `/?${search}` : '/';
 }
+
+/**
+ * The list as rows: each article in its own, except the ones moved out of the
+ * list (archived) next to each other, which share one: archiving one after the
+ * other keeps a single "N archiviati" row, so the next card does not move down.
+ */
+export function listRows<T>(items: T[], isMoved: (item: T) => boolean) {
+	const rows: { start: number; items: T[]; moved: boolean }[] = [];
+	items.forEach((item, index) => {
+		const moved = isMoved(item);
+		const last = rows.at(-1);
+		if (moved && last?.moved) last.items.push(item);
+		else rows.push({ start: index, items: [item], moved });
+	});
+	return rows;
+}

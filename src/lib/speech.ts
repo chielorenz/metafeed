@@ -6,11 +6,15 @@ export function forSpeech(text: string) {
 
 /**
  * The text in pieces of whole sentences, each played as an audio file of its
- * own. The first is short, so the reading starts soon; the others longer. A
- * piece lasts at least a few seconds (about 15 characters a second): Android
- * shows the lock screen controls only for media of 5 seconds or more.
+ * own while the voice writes the next ones. The first is short, so the reading
+ * starts soon (but lasts a few seconds, about 15 characters a second: Android
+ * shows the lock screen controls only for media of 5 seconds or more). Each
+ * other piece is at most `growth` times the one before, up to `max`: the voice
+ * writes it while the one before plays, so it is ready in time if the voice is
+ * at least `growth` times faster than speech. A gap would stop the reading
+ * with the screen off (Chrome freezes a page that is not playing).
  */
-export function speechPieces(text: string, first = 120, rest = 400) {
+export function speechPieces(text: string, first = 120, max = 400, growth = 1.5) {
 	const sentences = text
 		.split(/(?<=[.!?…:;])\s+|\n+/)
 		.map((s) => s.trim())
@@ -18,17 +22,22 @@ export function speechPieces(text: string, first = 120, rest = 400) {
 	const pieces: string[] = [];
 	let piece = '';
 	for (const sentence of sentences) {
-		piece = piece ? `${piece} ${sentence}` : sentence;
-		if (piece.length >= (pieces.length ? rest : first)) {
-			pieces.push(piece);
-			piece = '';
+		const joined = piece ? `${piece} ${sentence}` : sentence;
+		const previous = pieces.at(-1);
+		if (!previous) {
+			// The first: sentences until it is long enough.
+			piece = joined;
+			if (piece.length >= first) (pieces.push(piece), (piece = ''));
+			continue;
 		}
+		// The others: as many sentences as fit (at least one).
+		const limit = Math.min(max, previous.length * growth);
+		if (piece && joined.length > limit) {
+			pieces.push(piece);
+			piece = sentence;
+		} else piece = joined;
 	}
-	// A short tail joins the piece before, so the last one lasts a few seconds too.
-	if (piece) {
-		if (pieces.length && piece.length < 80) pieces[pieces.length - 1] += ` ${piece}`;
-		else pieces.push(piece);
-	}
+	if (piece) pieces.push(piece);
 	return pieces;
 }
 
