@@ -7,7 +7,7 @@
 
 	let { track }: { track: Track } = $props();
 
-	const swipe = new Swipe({ threshold: 80, left: () => player.dequeue(track.key) });
+	const swipe = new Swipe({ threshold: 80, left: () => player.dequeue(track.key), exits: 'left' });
 
 	const index = () => player.queue.findIndex((t) => t.key === track.key);
 
@@ -54,7 +54,7 @@
 		<div class={['behind', { armed: swipe.armed }]}>Togli</div>
 	{/if}
 	<div
-		class="content"
+		class={['content', { swiping: swipe.dragging, leaving: swipe.leaving }]}
 		style:transform
 		role="group"
 		onpointerdown={swipe.onpointerdown}
@@ -100,6 +100,18 @@
 		min-height: 2.5rem;
 		background: var(--bg);
 		touch-action: pan-y;
+		transition: transform 0.2s ease;
+	}
+
+	/* Following the finger (or the handle): no delay. */
+	.content.swiping,
+	li.dragging .content {
+		transition: none;
+	}
+
+	/* Out of the screen, accelerating: as long as EXIT_MS. */
+	.content.leaving {
+		transition: transform 0.16s ease-in;
 	}
 
 	li.dragging .content {

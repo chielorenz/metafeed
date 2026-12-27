@@ -68,9 +68,9 @@
 	// The image URL that failed to load (the component may show another article later).
 	let brokenImage = $state<string | null>(null);
 
-	// Left archives, right asks for the summary, at once on release: an archived
-	// card becomes its "Annulla" row in place; after "Riassumi" it slides back.
-	const swipe = new Swipe({ threshold: 90, left: () => onarchive(), right: () => onsummary() });
+	// Left archives: the card slides out, then becomes its "Annulla" row in
+	// place. Right asks for the summary, and the card slides back.
+	const swipe = new Swipe({ threshold: 90, left: () => onarchive(), right: () => onsummary(), exits: 'left' });
 </script>
 
 <div class="swipe">
@@ -89,7 +89,7 @@
 	{/if}
 
 	<div
-		class={['card', { read: article.read_at, selected, dragging: swipe.dragging }]}
+		class={['card', { read: article.read_at, selected, dragging: swipe.dragging, leaving: swipe.leaving }]}
 		style:transform={swipe.dx ? `translateX(${swipe.dx}px)` : undefined}
 		role="group"
 		aria-label={article.title}
@@ -272,6 +272,11 @@
 
 	.card.dragging {
 		transition: none;
+	}
+
+	/* Out of the screen, accelerating: as long as EXIT_MS. */
+	.card.leaving {
+		transition: transform 0.16s ease-in;
 	}
 
 	.card.selected {

@@ -145,9 +145,9 @@ button.small {
 	font-size: 0.85rem;
 }
 
-/* Page heading, where the page has a visible one (e.g. /voice). */
+/* Page heading: the sections (Feed, Recap, Impostazioni) and /voice. */
 .page-title {
-	margin: 0.75rem 0 1.5rem;
+	margin: 1.25rem 0 0.75rem;
 	font-size: 1.6rem;
 	font-weight: 600;
 	letter-spacing: -0.02em;
@@ -196,15 +196,6 @@ button.link {
 	}
 }
 
-/* For screen readers only (e.g. a page title the layout already shows). */
-.visually-hidden {
-	position: absolute;
-	width: 1px;
-	height: 1px;
-	overflow: hidden;
-	clip-path: inset(50%);
-	white-space: nowrap;
-}
 
 /* Quiet action: icon and words, no border or background, grey; accent when
    on (e.g. "In ascolto", "In coda"). The icon-only version is .icon-button.on. */

@@ -300,6 +300,8 @@
 	<title>Metafeed</title>
 </svelte:head>
 
+<h1 class="page-title">Feed</h1>
+
 <div class="bar">
 	<!-- The filters (search, source) stay when switching tab. -->
 	<nav class="tabs" aria-label="Stato">

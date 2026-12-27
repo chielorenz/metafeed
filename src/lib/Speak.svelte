@@ -6,7 +6,7 @@
 	// summary uses its page (as on the card), so it is the same track everywhere.
 	import { page } from '$app/state';
 	import Icon from './Icon.svelte';
-	import { player, type Track } from './player.svelte.js';
+	import { player, textTrack } from './player.svelte.js';
 
 	let {
 		text,
@@ -21,7 +21,7 @@
 		compact?: boolean;
 	} = $props();
 
-	const track = (): Track => ({ key, title, href: page.url.pathname, text: async () => text });
+	const track = () => textTrack({ key, title, href: page.url.pathname, text });
 
 	let current = $derived(player.isCurrent(key));
 	let playing = $derived(current && player.status === 'playing');

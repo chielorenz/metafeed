@@ -26,3 +26,6 @@ export function loadVoice(onProgress?: (progress: LoadProgress) => void) {
 		});
 	return loading;
 }
+
+/** Turns the voice's samples into a WAV file (loaded with the voice, not before). */
+export const loadWavEncoder = () => import('phonon-tts').then((m) => m.encodeWav);

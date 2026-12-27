@@ -36,8 +36,7 @@
 	<title>Impostazioni · Metafeed</title>
 </svelte:head>
 
-<!-- No visible title, as in the feed and the recap. -->
-<h1 class="visually-hidden">Impostazioni</h1>
+<h1 class="page-title">Impostazioni</h1>
 
 <section>
 	<div class="head">

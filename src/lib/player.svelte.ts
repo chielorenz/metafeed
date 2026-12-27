@@ -2,9 +2,18 @@
 // reading goes on while navigating. The layout shows it as a bar that opens
 // into the queue. Like a music player: what plays now (`current`), what plays
 // next (`queue`, in order, editable) and what was played (`history`, for "back").
-import type { SpeechStream } from 'phonon-tts';
-import { forSpeech } from './speech.js';
-import { loadVoice } from './voice.js';
+// They are kept in the browser, so a reload does not lose them.
+//
+// How it sounds: the voice writes the text in pieces of a few sentences, each
+// a WAV file, played one after the other by an <audio> element, like a
+// playlist. Android Chrome goes on playing that with the screen off, with the
+// controls on the lock screen; Web Audio (even sent through an <audio>
+// element) is not "media" to it and goes silent. The next track is prepared
+// while the current one plays, so the change does not depend on a page in the
+// background.
+import { sendRead } from './articles.js';
+import { forSpeech, speechPieces } from './speech.js';
+import { loadVoice, loadWavEncoder } from './voice.js';
 
 type Status = 'idle' | 'loading' | 'playing' | 'paused' | 'error';
 
@@ -19,7 +28,13 @@ export type Track = {
 	text: (signal: AbortSignal) => Promise<string>;
 	/** When it starts playing (e.g. to mark the article read). */
 	onstart?: () => void;
+	/** What it reads, to keep it across reloads (without it, it is not kept). */
+	source?: TrackSource;
 };
+
+/** An article's summary, or a text as it is (the recap, an answer). */
+type TrackSource = { article: number } | { text: string };
+type SavedTrack = { key: string; title: string; href: string; source: TrackSource };
 
 const HISTORY = 30;
 
@@ -39,12 +54,17 @@ const wait = (ms: number, signal: AbortSignal) =>
  * is fetched when its turn comes; one still being written (just asked for) is
  * waited for.
  */
-export function summaryTrack(article: { id: number; title: string }, onstart?: () => void): Track {
+export function summaryTrack(
+	article: { id: number; title: string },
+	// Listening to the summary is reading the article.
+	onstart: () => void = () => sendRead(article.id)
+): Track {
 	const href = `/articles/${article.id}`;
 	return {
 		key: href,
 		title: article.title,
 		href,
+		source: { article: article.id },
 		text: async (signal) => {
 			const until = Date.now() + SUMMARY_WAIT_MS;
 			for (;;) {
@@ -62,6 +82,117 @@ export function summaryTrack(article: { id: number; title: string }, onstart?: (
 	};
 }
 
+/** A text read as it is: the recap, an answer, the summary on its page. */
+export function textTrack(track: { key: string; title: string; href: string; text: string }): Track {
+	return { ...track, source: { text: track.text }, text: async () => track.text };
+}
+
+/** What to keep of the tracks: the ones that can be made again. */
+export function saveTracks(tracks: Track[]): SavedTrack[] {
+	return tracks.flatMap(({ key, title, href, source }) => (source ? [{ key, title, href, source }] : []));
+}
+
+/** The kept tracks made again; anything odd (an older format) is dropped. */
+export function restoreTracks(saved: unknown): Track[] {
+	if (!Array.isArray(saved)) return [];
+	return saved.flatMap((t: Partial<SavedTrack>) => {
+		if (typeof t?.title !== 'string' || typeof t.key !== 'string' || typeof t.href !== 'string') return [];
+		const source = t.source as Partial<{ article: unknown; text: unknown }> | undefined;
+		if (typeof source?.article === 'number') return [summaryTrack({ id: source.article, title: t.title })];
+		if (typeof source?.text === 'string') return [textTrack({ key: t.key, title: t.title, href: t.href, text: source.text })];
+		return [];
+	});
+}
+
+const STORAGE_KEY = 'metafeed.player';
+
+/**
+ * A track turned into sound: the text fetched, then written by the voice
+ * piece by piece, each piece an audio file (blob URL) ready to play. It goes
+ * on by itself, ahead of the playback; `cancel` stops it and frees the files.
+ */
+class Rendering {
+	readonly key: string;
+	/** The text is here (from then on it waits for the voice). */
+	hasText = false;
+	/** All the pieces are ready (or it failed). */
+	finished = false;
+	readonly done: Promise<void>;
+	/** Told when the text arrives and while the voice downloads (the player's label). */
+	hooks: { ontext?: () => void; onprogress?: (share: number | null) => void } = {};
+
+	#abort = new AbortController();
+	#urls: string[] = [];
+	#error: unknown;
+	#wake: (() => void) | undefined;
+
+	constructor(track: Track) {
+		this.key = track.key;
+		this.done = this.#render(track);
+	}
+
+	async #render(track: Track) {
+		const signal = this.#abort.signal;
+		try {
+			const text = await track.text(signal);
+			signal.throwIfAborted();
+			this.hasText = true;
+			this.hooks.ontext?.();
+			const tts = await loadVoice((p) => {
+				if (p.file === 'weights' && p.total && !p.cached) this.hooks.onprogress?.(p.loaded / p.total);
+			});
+			this.hooks.onprogress?.(null);
+			const encodeWav = await loadWavEncoder();
+			for (const piece of speechPieces(forSpeech(text))) {
+				signal.throwIfAborted();
+				const pcm = await tts.synth(piece, { signal });
+				signal.throwIfAborted();
+				this.#urls.push(URL.createObjectURL(encodeWav(pcm, tts.sampleRate)));
+				this.#notify();
+			}
+		} catch (error) {
+			this.#error = error;
+		} finally {
+			this.finished = true;
+			this.#notify();
+		}
+	}
+
+	#notify() {
+		const wake = this.#wake;
+		this.#wake = undefined;
+		wake?.();
+	}
+
+	/** The audio of piece `i`, once ready; null after the last one. */
+	async piece(i: number): Promise<string | null> {
+		while (i >= this.#urls.length) {
+			if (this.#error !== undefined) throw this.#error;
+			if (this.finished) return null;
+			await new Promise<void>((resolve) => (this.#wake = resolve));
+		}
+		return this.#urls[i];
+	}
+
+	cancel() {
+		this.#abort.abort();
+		for (const url of this.#urls) URL.revokeObjectURL(url);
+		this.#urls = [];
+	}
+}
+
+// Resolves when `audio` finishes the file it plays; rejects if the file
+// cannot be played, or on abort.
+const ended = (audio: HTMLAudioElement, signal: AbortSignal) =>
+	new Promise<void>((resolve, reject) => {
+		const stop = new AbortController();
+		const settle = (fn: () => void) => () => (stop.abort(), fn());
+		const options = { signal: stop.signal };
+		audio.addEventListener('ended', settle(resolve), options);
+		audio.addEventListener('error', settle(() => reject(audio.error ?? new Error('Audio non riproducibile'))), options);
+		signal.addEventListener('abort', settle(() => reject(signal.reason)), options);
+	});
+
 class Player {
 	status = $state<Status>('idle');
 	/** Share of the model downloaded, while it downloads the first time. */
@@ -71,17 +202,47 @@ class Player {
 	queue = $state<Track[]>([]);
 	history = $state<Track[]>([]);
 
-	#context: AudioContext | undefined;
 	// Waiting for the current track's text (a summary may still be written).
 	#fetching = $state(false);
 	#abort: AbortController | undefined;
-	#speech: SpeechStream | undefined;
 	#run = 0;
-	// Web Audio alone is not "media" for Android Chrome: with the screen off its
-	// output is muted while the clock runs on, so the reading skips ahead. Sent
-	// through an <audio> element with a Media Session, it plays like music, with
-	// controls on the lock screen.
 	#audio: HTMLAudioElement | undefined;
+	// The current track's sound, and the next one's, prepared in advance.
+	#rendering: Rendering | undefined;
+	#upcoming: Rendering | undefined;
+
+	constructor() {
+		if (typeof window === 'undefined') return;
+		this.#restore();
+		// Kept at every change of what plays, of the queue and of the history.
+		$effect.root(() => {
+			$effect(() => {
+				const saved = {
+					current: saveTracks(this.current ? [this.current] : []),
+					queue: saveTracks(this.queue),
+					history: saveTracks(this.history)
+				};
+				try {
+					localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+				} catch {
+					// Private mode or full: it just is not kept.
+				}
+			});
+		});
+	}
+
+	// After a reload: the same tracks, stopped (▶ starts the current one again).
+	#restore() {
+		try {
+			const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}');
+			this.current = restoreTracks(saved.current)[0] ?? null;
+			this.queue = restoreTracks(saved.queue);
+			this.history = restoreTracks(saved.history).slice(-HISTORY);
+		} catch {
+			// Nothing kept, or unreadable: an empty player.
+		}
+		this.#updateSession();
+	}
 
 	get title() {
 		return this.current?.title ?? '';
@@ -158,15 +319,14 @@ class Player {
 	async pause() {
 		if (this.status !== 'playing') return;
 		this.#audio?.pause();
-		await this.#context?.suspend();
 		this.status = 'paused';
 		this.#playbackState('paused');
 	}
 
 	async resume() {
 		if (this.status !== 'paused') return;
-		await this.#context?.resume();
-		await this.#audio?.play();
+		// Between two pieces there is no file yet: the next one starts by itself.
+		if (this.#audio?.src) await this.#audio.play();
 		this.status = 'playing';
 		this.#playbackState('playing');
 	}
@@ -174,6 +334,8 @@ class Player {
 	/** Stops the current one; the queue stays. */
 	stop() {
 		this.#halt();
+		this.#upcoming?.cancel();
+		this.#upcoming = undefined;
 		this.current = null;
 		this.status = 'idle';
 		this.#playbackState('none');
@@ -194,11 +356,13 @@ class Player {
 		if (this.current?.key === track.key || this.isQueued(track.key)) return;
 		this.queue = [...this.queue, track];
 		this.#updateSession();
+		this.#prepare();
 	}
 
 	dequeue(key: string) {
 		this.queue = this.queue.filter((t) => t.key !== key);
 		this.#updateSession();
+		this.#prepare();
 	}
 
 	/** Moves the track at `from` to `to` (indexes in the queue). */
@@ -208,6 +372,7 @@ class Player {
 		const [track] = queue.splice(from, 1);
 		queue.splice(to, 0, track);
 		this.queue = queue;
+		this.#prepare();
 	}
 
 	// ---- inside
@@ -226,45 +391,43 @@ class Player {
 		const run = this.#run;
 		this.current = track;
 		Object.assign(this, { error: '', status: 'loading' });
-		this.#abort = new AbortController();
-		try {
-			this.#fetching = true;
-			const text = await track.text(this.#abort.signal);
-			if (run !== this.#run) return;
-			this.#fetching = false;
-			const tts = await loadVoice((p) => {
-				if (p.file === 'weights' && p.total && !p.cached) this.progress = p.loaded / p.total;
-			});
-			this.progress = null;
-			if (run !== this.#run) return;
+		const abort = (this.#abort = new AbortController());
 
-			const ctx = new AudioContext({ sampleRate: tts.sampleRate });
-			this.#context = ctx;
-			const output = ctx.createMediaStreamDestination();
-			this.#audio ??= new Audio();
-			this.#audio.srcObject = output.stream;
-			await this.#audio.play();
-			this.#updateSession();
-			this.#playbackState('playing');
-			track.onstart?.();
-			this.#speech = tts.stream(forSpeech(text));
-			this.status = 'playing';
-			let at = ctx.currentTime + 0.05;
-			let last: AudioBufferSourceNode | undefined;
-			for await (const pcm of this.#speech) {
-				const buffer = ctx.createBuffer(1, pcm.length, tts.sampleRate);
-				buffer.getChannelData(0).set(pcm);
-				const source = ctx.createBufferSource();
-				source.buffer = buffer;
-				source.connect(output);
-				at = Math.max(at, ctx.currentTime);
-				source.start(at);
-				at += buffer.duration;
-				last = source;
+		// Prepared in advance when it was next in the queue.
+		let rendering = this.#upcoming;
+		this.#upcoming = undefined;
+		if (rendering?.key !== track.key) {
+			rendering?.cancel();
+			rendering = new Rendering(track);
+		}
+		this.#rendering = rendering;
+		rendering.hooks = {
+			ontext: () => run === this.#run && (this.#fetching = false),
+			onprogress: (share) => run === this.#run && (this.progress = share)
+		};
+		this.#fetching = !rendering.hasText;
+		// Once it is all written, the voice is free for the next one.
+		void rendering.done.then(() => run === this.#run && this.#prepare());
+
+		try {
+			for (let i = 0; ; i++) {
+				const url = await rendering.piece(i);
+				if (run !== this.#run) return;
+				if (url === null) break;
+				const audio = (this.#audio ??= new Audio());
+				audio.src = url;
+				// Paused while waiting for this piece: it is loaded, ▶ goes on.
+				if (this.status !== 'paused') await audio.play();
+				if (i === 0) {
+					this.status = 'playing';
+					this.#updateSession();
+					this.#playbackState('playing');
+					track.onstart?.();
+				}
+				await ended(audio, abort.signal);
+				if (run !== this.#run) return;
 			}
-			if (run !== this.#run) return;
-			if (last) last.onended = () => run === this.#run && this.next();
-			else this.next();
+			this.next();
 		} catch (error) {
 			if (run !== this.#run) return;
 			console.error(error);
@@ -277,18 +440,27 @@ class Player {
 		}
 	}
 
+	// The first in the queue starts being written, once the current one is
+	// done (one at a time: the voice is one), so it plays without a wait.
+	#prepare() {
+		const next = this.queue[0];
+		if (this.#upcoming && this.#upcoming.key === next?.key) return;
+		this.#upcoming?.cancel();
+		this.#upcoming = undefined;
+		if (next && this.#rendering?.finished) this.#upcoming = new Rendering(next);
+	}
+
 	// Stops what is playing now, nothing else.
 	#halt() {
 		this.#run++;
 		this.#abort?.abort();
 		this.#fetching = false;
-		this.#speech?.cancel();
-		this.#speech = undefined;
-		void this.#context?.close();
-		this.#context = undefined;
+		this.#rendering?.cancel();
+		this.#rendering = undefined;
 		if (this.#audio) {
 			this.#audio.pause();
-			this.#audio.srcObject = null;
+			this.#audio.removeAttribute('src');
+			this.#audio.load();
 		}
 		this.progress = null;
 	}

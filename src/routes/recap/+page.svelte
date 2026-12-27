@@ -49,8 +49,7 @@
 	<title>Recap · Metafeed</title>
 </svelte:head>
 
-<!-- No visible title, as in the feed: the section is in the navigation. -->
-<h1 class="visually-hidden">Recap</h1>
+<h1 class="page-title">Recap</h1>
 
 {#if recap}
 	<!-- When it was written and on what on the left; listen, queue and
@@ -60,7 +59,7 @@
 			{#if pending}
 				Aggiorno il recap…
 			{:else if recap.generatedAt}
-				Recap aggiornato {atTime(recap.generatedAt)} su {articles(recap.covered)}
+				Aggiornato {atTime(recap.generatedAt)} su {articles(recap.covered)}
 			{/if}
 		</span>
 		{#if recap.text}

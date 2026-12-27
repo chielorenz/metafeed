@@ -93,15 +93,11 @@
 				<button class="summarize"><Icon name="sparkle" size={15} /> Riassumi</button>
 			</form>
 		{/if}
-		<!-- A toggle, like the archive button on the list card: pressed means archived. -->
+		<!-- Says what it does: archive, or put back in the list once archived. -->
 		<form class="status" method="POST" action="?/status" {@attach enhance()}>
-			<button
-				name="status"
-				value={article.status === 'done' ? 'inbox' : 'done'}
-				aria-pressed={article.status === 'done'}
-				title={article.status === 'done' ? 'Rimetti in lista' : 'Togli dalla lista'}
-			>
-				<Icon name="archive" size={15} /> Archiviato
+			<button class="outline" name="status" value={article.status === 'done' ? 'inbox' : 'done'}>
+				<Icon name="archive" size={15} />
+				{article.status === 'done' ? 'Rimetti in lista' : 'Archivia'}
 			</button>
 		</form>
 	</div>
@@ -257,11 +253,6 @@
 
 	.status {
 		margin-left: auto;
-	}
-
-	.status button[aria-pressed='true'] {
-		border-color: var(--accent);
-		color: var(--accent);
 	}
 
 	.summary {

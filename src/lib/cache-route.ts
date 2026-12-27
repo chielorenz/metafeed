@@ -9,7 +9,7 @@
 // - "network": everything else, pages and the files in static/ (same name,
 //   new content): from the network, the cache only offline.
 
-export type CacheRoute = 'skip' | 'cache' | 'network';
+type CacheRoute = 'skip' | 'cache' | 'network';
 
 const NEVER = ['/login', '/logout', '/up'];
 const LIVE_PREFIXES = ['/voice/', '/oauth/', '/.well-known/', '/mcp'];

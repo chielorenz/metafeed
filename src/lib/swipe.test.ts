@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { Swipe } from './swipe.svelte.js';
+import { EXIT_MS, Swipe } from './swipe.svelte.js';
 
 const pointer = (x: number, y = 0, pointerType = 'touch') => ({
 	clientX: x,
@@ -68,4 +68,34 @@ test('the click after a swipe is swallowed, the next ones are not', () => {
 	swipe.onclickcapture(click);
 	swipe.onclickcapture(click);
 	expect(click.preventDefault).toHaveBeenCalledTimes(1);
+});
+
+test('an action that takes the row away lets it slide out first, then acts', () => {
+	vi.useFakeTimers();
+	const left = vi.fn();
+	const right = vi.fn();
+	const swipe = new Swipe({ threshold: 90, left, right, exits: 'left' });
+
+	// A row 400px wide: it goes all the way out.
+	const row = { ...pointer(0), currentTarget: { offsetWidth: 400 } as unknown as EventTarget };
+	swipe.onpointerdown(row);
+	swipe.onpointermove({ ...row, clientX: -50 });
+	swipe.onpointermove({ ...row, clientX: -120 });
+	swipe.onpointerup();
+	expect(left).not.toHaveBeenCalled();
+	expect([swipe.leaving, swipe.dx]).toEqual([true, -400]);
+	// No new swipe while it leaves.
+	swipe.onpointerdown(pointer(0));
+	swipe.onpointermove(pointer(50));
+	expect(swipe.dragging).toBe(false);
+
+	vi.advanceTimersByTime(EXIT_MS);
+	expect(left).toHaveBeenCalledTimes(1);
+	expect([swipe.leaving, swipe.dx]).toEqual([false, 0]);
+
+	// The other side acts at once and springs back.
+	drag(swipe, [40], [100]);
+	expect(right).toHaveBeenCalledTimes(1);
+	expect(swipe.dx).toBe(0);
+	vi.useRealTimers();
 });

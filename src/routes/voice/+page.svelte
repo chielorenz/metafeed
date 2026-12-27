@@ -2,7 +2,7 @@
 	// Page to try the voice on any text, and see where and how fast it runs.
 	import Speak from '#lib/Speak.svelte';
 	import { forSpeech } from '#lib/speech.js';
-	import { loadVoice } from '#lib/voice.js';
+	import { loadVoice, loadWavEncoder } from '#lib/voice.js';
 
 	let text = $state(
 		'Il deploy del nuovo framework di machine learning è andato a buon fine. ' +
@@ -19,7 +19,7 @@
 			const tts = await loadVoice();
 			const start = performance.now();
 			const pcm = await tts.synth(forSpeech(text));
-			const { encodeWav } = await import('phonon-tts');
+			const encodeWav = await loadWavEncoder();
 			if (wav) URL.revokeObjectURL(wav);
 			wav = URL.createObjectURL(encodeWav(pcm, tts.sampleRate));
 			const seconds = (performance.now() - start) / 1000;

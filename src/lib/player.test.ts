@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 // "loading" and only the queue logic runs.
 vi.mock('./voice.js', () => ({ loadVoice: () => new Promise(() => {}) }));
 
-const { player, summaryTrack } = await import('./player.svelte.js');
+const { player, restoreTracks, saveTracks, summaryTrack, textTrack } = await import('./player.svelte.js');
 type Track = Parameters<typeof player.enqueue>[0];
 
 const track = (key: string): Track => ({ key, title: key, href: `/articles/${key}`, text: async () => key });
@@ -123,4 +123,26 @@ describe('a summary track', () => {
 		player.enqueue(summaryTrack({ id: 7, title: 'Sette' }));
 		expect(keys(player.queue)).toEqual(['/articles/7']);
 	});
+});
+
+test('kept across reloads: summaries and texts, not the tracks that cannot be made again', async () => {
+	const tracks = [
+		summaryTrack({ id: 7, title: 'Sette' }),
+		textTrack({ key: 'recap', title: 'Recap', href: '/recap', text: 'Il recap' }),
+		track('solo-in-memoria')
+	];
+	const saved = JSON.parse(JSON.stringify(saveTracks(tracks)));
+	expect(saved).toEqual([
+		{ key: '/articles/7', title: 'Sette', href: '/articles/7', source: { article: 7 } },
+		{ key: 'recap', title: 'Recap', href: '/recap', source: { text: 'Il recap' } }
+	]);
+
+	const restored = restoreTracks(saved);
+	expect(keys(restored)).toEqual(['/articles/7', 'recap']);
+	expect(await restored[1].text(new AbortController().signal)).toBe('Il recap');
+	expect(restored[0].onstart).toBeTypeOf('function');
+
+	// Anything else is dropped.
+	expect(restoreTracks(null)).toEqual([]);
+	expect(restoreTracks([{ key: 'a' }, { key: 'b', title: 'B', href: '/', source: {} }, 3])).toEqual([]);
 });
