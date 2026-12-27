@@ -341,6 +341,7 @@ class Player {
 
 	async pause() {
 		if (this.status !== 'playing') return;
+		playerLog.add('pausa');
 		this.#audio?.pause();
 		this.status = 'paused';
 		this.#playbackState('paused');
@@ -348,6 +349,7 @@ class Player {
 
 	async resume() {
 		if (this.status !== 'paused') return;
+		playerLog.add('ripresa');
 		// Between two pieces there is no file yet: the next one starts by itself.
 		if (this.#audio?.src) await this.#audio.play();
 		this.status = 'playing';
@@ -356,6 +358,7 @@ class Player {
 
 	/** Stops the current one; the queue stays. */
 	stop() {
+		if (this.current) playerLog.add('stop');
 		this.#halt();
 		this.#upcoming?.cancel();
 		this.#upcoming = undefined;
