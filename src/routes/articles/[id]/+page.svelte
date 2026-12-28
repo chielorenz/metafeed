@@ -14,7 +14,6 @@
 
 	let article = $derived(data.article);
 	let summary = $derived(data.summary);
-	let usage = $derived(summary?.usage);
 	let brokenImage = $state<string | null>(null);
 	let waiting = $derived(article.summary_status === 'pending');
 	let summaryFailed = $derived(article.summary_status === 'failed');
@@ -25,8 +24,6 @@
 	$effect(() => {
 		if (waiting) return pollWhileVisible(3000, () => refreshAll());
 	});
-
-	const tokens = (n: number) => n.toLocaleString('it-IT');
 </script>
 
 <svelte:head>
@@ -116,15 +113,6 @@
 				{#if summary.moral}
 					<h3>In sintesi</h3>
 					<p>{summary.moral}</p>
-				{/if}
-				{#if usage}
-					<footer class="note">
-						{usage.model}: {tokens(usage.input)} token in ingresso{usage.cached
-							? ` (${tokens(usage.cached)} dalla cache)`
-							: ''}, {tokens(usage.output)} in uscita{usage.costUsd
-							? ` · ${usage.costUsd.toLocaleString('it-IT', { maximumFractionDigits: 3 })} $ a prezzi API`
-							: ''}
-					</footer>
 				{/if}
 			</div>
 		</section>
@@ -264,11 +252,5 @@
 
 	.summary-text li::marker {
 		color: var(--accent);
-	}
-
-	.note {
-		margin-top: 1.1rem;
-		color: var(--muted);
-		font-size: 0.8rem;
 	}
 </style>

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import '../app.css';
 	import { page } from '$app/state';
+	import BrandMark from '#lib/BrandMark.svelte';
 	import Icon from '#lib/Icon.svelte';
 	import { help } from '#lib/help.svelte.js';
 	import PlayerBar from '#lib/PlayerBar.svelte';
@@ -40,7 +41,7 @@
 {:else}
 
 	<header>
-		<a class="logo" href="/" title="Metafeed"><Icon name="rss" size={22} /></a>
+		<a class="logo" href="/" aria-label="Metafeed"><BrandMark detailed /></a>
 		<div class="sections">
 			{#each sections as section (section.href)}
 				{#if isCurrent(section.href)}
@@ -56,14 +57,16 @@
 				<button class="icon-button help" onclick={() => (help.open = true)} title="Scorciatoie (?)">?</button>
 			{/if}
 			<button
-				class="icon-button"
+				class="icon-button theme-toggle"
 				role="switch"
 				aria-label="Tema scuro"
 				aria-checked={theme.dark}
 				title={theme.dark ? 'Passa al tema chiaro' : 'Passa al tema scuro'}
 				onclick={() => theme.toggle()}
 			>
-				<Icon name={theme.dark ? 'moon' : 'sun'} />
+				<!-- Tutte e due nel markup: il CSS mostra quella giusta già al primo paint, prima dell'idratazione. -->
+				<span class="when-light"><Icon name="sun" /></span>
+				<span class="when-dark"><Icon name="moon" /></span>
 			</button>
 			<a
 				class="icon-button"
@@ -109,10 +112,34 @@
 		padding-block: calc(env(safe-area-inset-top) + 0.5rem) 0.75rem;
 	}
 
+	.theme-toggle span {
+		display: contents;
+	}
+
+	.theme-toggle .when-dark,
+	:global(:root[data-theme='dark']) .theme-toggle .when-light {
+		display: none;
+	}
+
+	:global(:root[data-theme='dark']) .theme-toggle .when-dark {
+		display: contents;
+	}
+
+	@media (prefers-color-scheme: dark) {
+		:global(:root:not([data-theme])) .theme-toggle .when-light {
+			display: none;
+		}
+
+		:global(:root:not([data-theme])) .theme-toggle .when-dark {
+			display: contents;
+		}
+	}
+
 	.logo {
+		/* Il testo delle sezioni scala con questo (circa 1,5 volte la dimensione del font). */
+		--brand-mark-size: 2rem;
 		display: grid;
 		flex-shrink: 0;
-		color: var(--accent);
 	}
 
 	.sections {
@@ -122,10 +149,16 @@
 		min-width: 0;
 	}
 
+	/* Centrate sulle maiuscole, non sull'intera line box: così stanno in asse con la volpe. */
+	.sections h1,
+	.sections a {
+		text-box: trim-both cap alphabetic;
+	}
+
 	.sections h1 {
 		margin: 0;
-		font-size: clamp(1.125rem, 5vw, 1.6rem);
-		font-weight: 600;
+		font-size: 1.3rem;
+		font-weight: 700;
 		letter-spacing: -0.02em;
 	}
 
@@ -203,9 +236,10 @@
 		.sections a,
 		.sections h1 {
 			display: block;
-			font-size: 0.95rem;
-			font-weight: 500;
-			letter-spacing: normal;
+			/* Più voci in fila: più piccole del titolo singolo su mobile. */
+			font-size: 1.05rem;
+			font-weight: 700;
+			letter-spacing: -0.02em;
 		}
 
 		.sections h1 {

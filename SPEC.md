@@ -51,7 +51,7 @@ Un lettore di notizie personale, per un solo utente, che funziona bene sia su de
 - Non ci sono più (migrazione 002): non servivano. Al loro posto c'è la ricerca (R-LIST-4).
 
 ### 2.6 Riassunto e Q&A (LLM)
-- **R-SUM-1**: l'azione "Riassumi" (swipe a destra) crea un job di riassunto e non cambia lo stato dell'articolo: resta in lista, e ✦ ne mostra lo stato. Quando è pronto, si può aggiungere alla coda singolarmente o insieme agli altri riassunti della lista (R-LIST-7). Il lettore attende un eventuale riassunto in coda ancora in preparazione («Preparo il testo…», fino a 10 minuti). All'avvio vengono riaccodati i riassunti rimasti in attesa. Il riassunto serve a decidere se leggere l'articolo, con un tono da amico che te lo racconta. È un JSON in italiano, `{ tldr, points[], moral, verdict }`: vale la pena leggerlo, di cosa parla, concetti chiave, morale. Viene mostrato come testo e lista, senza markdown da interpretare. "↻ Rifai" lo riscrive. Sotto il riassunto ci sono i token usati: in ingresso, di cui dalla cache, e in uscita. Sono la somma di tutti i modelli coinvolti, compreso quello che WebFetch usa per leggere la pagina. Per Claude c'è anche il costo equivalente a prezzi API.
+- **R-SUM-1**: l'azione "Riassumi" (swipe a destra) crea un job di riassunto e non cambia lo stato dell'articolo: resta in lista, e ✦ ne mostra lo stato. Quando è pronto, si può aggiungere alla coda singolarmente o insieme agli altri riassunti della lista (R-LIST-7). Il lettore attende un eventuale riassunto in coda ancora in preparazione («Preparo il testo…», fino a 10 minuti). All'avvio vengono riaccodati i riassunti rimasti in attesa. Il riassunto serve a decidere se leggere l'articolo, con un tono da amico che te lo racconta. È un JSON in italiano, `{ tldr, points[], moral, verdict }`: vale la pena leggerlo, di cosa parla, concetti chiave, morale. Viene mostrato come testo e lista, senza markdown da interpretare. "↻ Rifai" lo riscrive. I consumi dei riassunti e dei recap sono nelle Statistiche (R-STATS-1).
 - **R-SUM-2**: stati del job: `queued → running → done | failed`, con fino a 3 tentativi. La UI mostra lo stato.
 - **R-SUM-4**: le risposte si possono leggere o ascoltare.
 
@@ -78,6 +78,10 @@ Un lettore di notizie personale, per un solo utente, che funziona bene sia su de
 ### 2.9 PWA
 - **R-PWA-1**: l'app ha un `manifest.webmanifest` scritto a mano, le icone (il logo dell'intestazione, il segno RSS, in bianco su fondo viola; generate da `scripts/make-icons.ts`, con il disegno nel 60% centrale così vanno bene anche come icone "maskable" di Android) e il service worker nativo di SvelteKit (`src/service-worker.ts`). Si installa da Chrome Android con "Installa app".
 - **R-PWA-2** (dopo l'MVP): consultazione offline degli articoli già aperti.
+
+### 2.11 Statistiche
+
+- **R-STATS-1**: Impostazioni collega a `/stats`, con i conteggi della lista, dell’archivio e delle sorgenti. I consumi dei riassunti e dei recap mostrano token in ingresso, dalla cache e in uscita, con una stima a prezzi API quando il fornitore la riporta. Il filtro dei 30 giorni esclude i riassunti precedenti alla rilevazione di cui non si conosce la data. Il totale storico dell’archivio parte dagli articoli già archiviati alla migrazione e considera la prima archiviazione di ogni articolo registrato.
 
 ## 3. Requisiti non funzionali
 - Il carico è di un solo utente, con circa 150 articoli al giorno. Le chiamate LLM sono i riassunti chiesti e il recap, al massimo quattro volte al giorno e solo se ci sono articoli nuovi: un uso ampiamente dentro la quota degli abbonamenti.

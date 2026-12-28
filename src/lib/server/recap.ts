@@ -108,7 +108,7 @@ async function generate() {
 		excerpt: plainText(a.text, 200)
 	}));
 	const parsed = extractJson(
-		await ask(`Articoli da leggere (${articles.length}):\n${JSON.stringify(items, null, 1)}`, {
+		await ask('recap', `Articoli da leggere (${articles.length}):\n${JSON.stringify(items, null, 1)}`, {
 			system: SYSTEM
 		})
 	) as { text?: unknown; picks?: unknown };

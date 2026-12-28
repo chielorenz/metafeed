@@ -13,7 +13,8 @@ const CACHE = `metafeed-${version}`;
 // The voice's wasm builds (about 5 MB each, one is used) are cached when first fetched.
 const paths = (files: { path: string }[]) => files.map((a) => `/${a.path}`).filter((path) => !path.endsWith('.wasm'));
 const IMMUTABLE = paths(immutable);
-const ASSETS = [...IMMUTABLE, ...paths(assets)];
+// Optional loading artwork is fetched only when a page uses it.
+const ASSETS = [...IMMUTABLE, ...paths(assets).filter((path) => !path.startsWith('/volpe-loader'))];
 
 // A new version takes over at once, without waiting for every tab of the app
 // to close: it only serves files, so an open page works with it as well.

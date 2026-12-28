@@ -8,7 +8,7 @@ import { addArticle, addSource } from './test-data.js';
 const llm = vi.hoisted(() => ({ answer: '', prompt: '' }));
 vi.mock('./llm.js', async (original) => ({
 	...(await original<typeof import('./llm.js')>()),
-	ask: async (prompt: string) => {
+	ask: async (_kind: string, prompt: string) => {
 		llm.prompt = prompt;
 		return llm.answer;
 	}

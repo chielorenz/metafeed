@@ -1,19 +1,22 @@
 import { CLAUDE_MODEL, CODEX_MODEL, LLM_PROVIDER } from '$app/env/private';
 import { askCli, type Answer, type Provider } from './llm-cli.js';
+import { recordLlmUsage, type UsageKind } from './stats.js';
 
-export { extractJson, type Usage } from './llm-cli.js';
+export { extractJson } from './llm-cli.js';
 
 // One model per provider, for summaries and recap.
 const models: Record<Provider, string> = { claude: CLAUDE_MODEL, codex: CODEX_MODEL };
 
 type AskOptions = { system: string; web?: boolean };
 
-export async function ask(prompt: string, options: AskOptions) {
-	return (await askWithUsage(prompt, options)).text;
+export async function ask(kind: UsageKind, prompt: string, options: AskOptions) {
+	const answer = await askWithUsage(prompt, options);
+	recordLlmUsage(kind, answer.usage);
+	return answer.text;
 }
 
 // Tries the configured provider first, then the other one.
-export async function askWithUsage(prompt: string, options: AskOptions): Promise<Answer> {
+async function askWithUsage(prompt: string, options: AskOptions): Promise<Answer> {
 	const first = LLM_PROVIDER as Provider;
 	const order: Provider[] = first === 'codex' ? ['codex', 'claude'] : ['claude', 'codex'];
 	const errors: string[] = [];

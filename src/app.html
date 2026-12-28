@@ -18,10 +18,16 @@
 				const theme = localStorage.getItem('metafeed.theme');
 				if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
 			} catch {}
+			// The player bar is restored from localStorage: say now whether there is
+			// one, so the space for it is there before the page paints.
+			try {
+				const saved = JSON.parse(localStorage.getItem('metafeed.player') ?? '{}');
+				if (saved.current?.length || saved.queue?.length) document.documentElement.dataset.player = '';
+			} catch {}
 		</script>
-		<link rel="manifest" href="/manifest.webmanifest" />
-		<link rel="icon" href="/icons/icon.svg?v=2" type="image/svg+xml" />
-		<link rel="apple-touch-icon" href="/icons/icon-180.png?v=2" />
+		<link rel="manifest" href="/manifest.webmanifest?v=3" />
+		<link rel="icon" href="/icons/icon-simple-dark.svg?v=4" type="image/svg+xml" />
+		<link rel="apple-touch-icon" href="/icons/icon-180.png?v=3" />
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover">

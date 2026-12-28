@@ -1,5 +1,5 @@
 <script lang="ts">
-	import Icon from '#lib/Icon.svelte';
+	import BrandMark from '#lib/BrandMark.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -15,7 +15,7 @@
 		<p class="error">{form?.error ?? data.error}</p>
 		<p class="muted">Riprova dall’assistente.</p>
 	{:else}
-		<span class="badge"><Icon name="rss" size={22} /></span>
+		<span class="badge"><BrandMark /></span>
 		<h1>Collegare <strong>{data.name}</strong> a Metafeed?</h1>
 		<p class="muted">
 			Potrà leggere i tuoi feed, gli articoli, i riassunti e i recap, chiedere nuovi riassunti e segnare gli
@@ -41,7 +41,6 @@
 		padding: 0.6rem;
 		border-radius: 12px;
 		background: var(--accent-soft);
-		color: var(--accent);
 	}
 
 	h1 {

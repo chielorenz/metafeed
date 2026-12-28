@@ -155,12 +155,26 @@
 </section>
 
 <section>
+	<div class="head stats-head">
+		<div>
+			<h2>Statistiche</h2>
+			<p class="hint">Letture, archivio e consumi IA.</p>
+		</div>
+		<a class="ghost stats-link" href="/stats" aria-label="Apri statistiche">
+			<Icon name="chart" /> Apri
+		</a>
+	</div>
+</section>
+
+<section>
 	<div class="head">
 		<h2>Account</h2>
 	</div>
-	<form method="POST" action="/logout">
-		<button>Esci</button>
-	</form>
+	<div class="account-actions">
+		<form method="POST" action="/logout">
+			<button>Esci</button>
+		</form>
+	</div>
 </section>
 
 <style>
@@ -193,6 +207,27 @@
 		margin: 0 0 0.75rem;
 		color: var(--muted);
 		font-size: 0.85rem;
+	}
+
+	.stats-head {
+		gap: 0.75rem;
+		margin-inline-end: 0;
+	}
+
+	.stats-head .hint {
+		margin: 0.15rem 0 0;
+	}
+
+	.stats-link {
+		flex-shrink: 0;
+		padding-inline: 0.75rem;
+		border: 1px solid var(--border);
+		color: var(--fg);
+	}
+
+	.stats-link:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
 	}
 
 	.local-address {
@@ -270,6 +305,13 @@
 
 	.disconnect {
 		margin-inline-end: calc(-1 * var(--edge));
+	}
+
+	.account-actions {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.5rem;
 	}
 
 	.info .error {

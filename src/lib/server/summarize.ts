@@ -1,7 +1,7 @@
 import { plainText } from './feeds/parse.js';
 import { getDb } from './db.js';
 import { enqueue, registerJob } from './jobs.js';
-import { askWithUsage, extractJson, type Usage } from './llm.js';
+import { ask, extractJson } from './llm.js';
 import { SPEECH_RULES } from './speech.js';
 
 // tldr: what it is about; points: key ideas; moral: what to take away;
@@ -13,7 +13,6 @@ export type Summary = {
 	moral?: string;
 	verdict?: string;
 	speech?: string;
-	usage?: Usage;
 };
 
 const MAX_FEED_TEXT = 20_000;
@@ -106,18 +105,17 @@ async function summarize({ id }: { id: number }) {
 	const article = getArticleSource(id);
 	if (!article) return;
 
-	const answer = await askWithUsage(describeArticle(article), {
+	const answer = await ask('summary', describeArticle(article), {
 		system: SYSTEM,
 		web: Boolean(article.url)
 	});
-	const parsed = extractJson(answer.text) as Partial<Summary>;
+	const parsed = extractJson(answer) as Partial<Summary>;
 	const summary: Summary = {
 		tldr: typeof parsed.tldr === 'string' ? parsed.tldr.trim() : '',
 		points: Array.isArray(parsed.points) ? parsed.points.filter((p) => typeof p === 'string') : [],
 		moral: typeof parsed.moral === 'string' ? parsed.moral.trim() : '',
 		verdict: typeof parsed.verdict === 'string' ? parsed.verdict.trim() : '',
-		speech: typeof parsed.speech === 'string' ? parsed.speech.trim() : '',
-		usage: answer.usage
+		speech: typeof parsed.speech === 'string' ? parsed.speech.trim() : ''
 	};
 	if (!summary.tldr) throw new Error('Risposta senza "tldr"');
 

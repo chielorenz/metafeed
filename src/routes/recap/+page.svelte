@@ -64,11 +64,9 @@
 		<button class="primary">Prepara il recap</button>
 	</form>
 {:else if pending && !recap.text}
-	<p class="intro" role="status">Preparo il recap su {count(data.toRead, 'articolo', 'articoli')} da leggere…</p>
-	<div class="skeleton" aria-hidden="true">
-		{#each [100, 96, 98, 60, 97, 100, 88, 72] as width, i (i)}
-			<span class={{ paragraph: i === 4 }} style:width={`${width}%`}></span>
-		{/each}
+	<div class="preparing">
+		<div class="recap-loader" aria-hidden="true"></div>
+		<p class="intro" role="status">Preparo il recap su {count(data.toRead, 'articolo', 'articoli')} da leggere…</p>
 	</div>
 {:else}
 	<div class="tools">
@@ -86,7 +84,10 @@
 	</div>
 
 	{#if pending}
-		<p class="status" role="status">Aggiorno il recap…</p>
+		<p class="status updating" role="status">
+			<span class="recap-loader" aria-hidden="true"></span>
+			Aggiorno il recap…
+		</p>
 	{:else if recap.status === 'failed'}
 		<p class="error" role="alert">Aggiornamento non riuscito: {recap.error}</p>
 	{/if}
@@ -150,6 +151,13 @@
 		font-size: 0.8rem;
 	}
 
+	.updating {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.5rem;
+	}
+
 	.recap-text {
 		max-width: 64ch;
 	}
@@ -170,32 +178,29 @@
 		font-weight: 600;
 	}
 
-	.skeleton {
+	.preparing {
 		display: grid;
-		gap: 0.7rem;
-		margin-top: 1.5rem;
+		justify-items: center;
+		gap: 0.75rem;
+		margin-top: 1rem;
+		text-align: center;
 	}
 
-	.skeleton span {
-		height: 0.8rem;
-		border-radius: 4px;
-		background: var(--surface);
-		animation: breathe 1.4s ease-in-out infinite alternate;
+	.recap-loader {
+		display: none;
 	}
 
-	.skeleton span.paragraph {
-		margin-top: 0.4rem;
-	}
-
-	@keyframes breathe {
-		to {
-			opacity: 0.4;
+	@media (prefers-reduced-motion: no-preference) {
+		.recap-loader {
+			display: block;
+			flex-shrink: 0;
+			inline-size: 7.5rem;
+			aspect-ratio: 240 / 218;
+			background: url('/volpe-loader-dark.webp') center / contain no-repeat;
 		}
-	}
 
-	@media (prefers-reduced-motion: reduce) {
-		.skeleton span {
-			animation: none;
+		.updating .recap-loader {
+			inline-size: 3rem;
 		}
 	}
 </style>

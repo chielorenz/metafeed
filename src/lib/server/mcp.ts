@@ -21,7 +21,7 @@ const text = (value: unknown) => ({ content: [{ type: 'text' as const, text: JSO
 
 const appUrl = (origin: string, id: number) => `${origin}/articles/${id}`;
 
-// The summary without what is only for the app (speech, token usage).
+// The summary intended for reading, without the speech version.
 function readable(summary: Summary | null) {
 	if (!summary) return null;
 	const { tldr, points, moral, verdict } = summary;

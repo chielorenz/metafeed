@@ -16,6 +16,13 @@
 	});
 	afterNavigate(() => (open = false));
 
+	// The server cannot know the player (it lives in localStorage): it always
+	// renders the bar, and CSS hides it unless app.html found a saved player.
+	let hydrated = $state(false);
+	$effect(() => {
+		hydrated = true;
+	});
+
 	let shown = $derived(player.current?.title ?? player.queue[0]?.title ?? '');
 </script>
 
@@ -26,7 +33,7 @@
 	{#if player.notice}<span class="sub">{player.notice}</span>{/if}
 {/snippet}
 
-{#if player.visible}
+{#if player.visible || !hydrated}
 	{#if open}
 		<!-- The queue, above the bar; the backdrop and Esc close it. -->
 		<div
@@ -56,7 +63,7 @@
 			</ol>
 		</div>
 	{/if}
-	<div class="bar" role="region" aria-label="Lettore" bind:offsetHeight={height}>
+	<div class={['bar', { prerendered: !hydrated }]} role="region" aria-label="Lettore" bind:offsetHeight={height}>
 		<div class="bar-content">
 			{#if player.current}
 				<a class="info" href={player.current.href} title="Apri la pagina del brano" onclick={() => (open = false)}>
@@ -105,6 +112,16 @@
 		border-top: 1px solid var(--border);
 		background: var(--accent-soft);
 		z-index: 15;
+	}
+
+	/* Before hydration: only where a player was saved, and without its
+	   contents yet (they come from localStorage). */
+	:global(:root:not([data-player])) .bar.prerendered {
+		display: none;
+	}
+
+	.bar.prerendered .bar-content {
+		visibility: hidden;
 	}
 
 	.bar-content {
