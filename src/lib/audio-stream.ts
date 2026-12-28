@@ -14,7 +14,7 @@ export function streamSupported() {
 const KBPS = 48;
 
 /** Samples in [-1, 1] as 16-bit integers, as the encoder wants them. */
-export function toInt16(pcm: Float32Array) {
+function toInt16(pcm: Float32Array) {
 	const out = new Int16Array(pcm.length);
 	for (let i = 0; i < pcm.length; i++) out[i] = Math.max(-1, Math.min(1, pcm[i])) * 0x7fff;
 	return out;
@@ -103,7 +103,7 @@ function update(buffer: SourceBuffer, start: () => void) {
 		const done = new AbortController();
 		const options = { signal: done.signal };
 		buffer.addEventListener('updateend', () => (done.abort(), resolve()), options);
-		buffer.addEventListener('error', () => (done.abort(), reject(new Error('Flusso audio non riuscito'))), options);
+		buffer.addEventListener('error', () => (done.abort(), reject(new Error('The audio stream failed'))), options);
 		start();
 	});
 }

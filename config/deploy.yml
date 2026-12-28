@@ -1,5 +1,6 @@
-# Deployed by .github/workflows/deploy.yml: the values come from the
-# repository's Actions variables and secrets.
+# Optional deploy with Kamal, run by .github/workflows/deploy.yml: the values
+# come from the repository's Actions variables and secrets (see SPECS.md §6).
+# For a simpler self-hosted install, use compose.yaml (see the README).
 <% host = ENV.fetch("METAFEED_HOST") %>
 service: metafeed
 image: <%= ENV.fetch("METAFEED_REGISTRY_IMAGE").to_json %>
@@ -29,19 +30,22 @@ builder:
 
 env:
   clear:
-    TZ: Europe/Rome
+    TZ: <%= ENV.fetch("METAFEED_TZ", "Europe/Rome").to_json %>
     ORIGIN: <%= "https://#{host}".to_json %>
     # Client IP from kamal-proxy (login rate limit per IP, not per proxy).
     ADDRESS_HEADER: X-Forwarded-For
     XFF_DEPTH: "1"
-    LLM_PROVIDER: claude
+    LLM_PROVIDER: <%= ENV.fetch("METAFEED_LLM_PROVIDER", "claude").to_json %>
+    APP_LANGUAGE: <%= ENV.fetch("METAFEED_APP_LANGUAGE", "en").to_json %>
+    VOICE_MODEL: <%= ENV.fetch("METAFEED_VOICE_MODEL", "").to_json %>
+    VOICE_URL: <%= ENV.fetch("METAFEED_VOICE_URL", "").to_json %>
   secret:
     - LOGIN_TOKEN
     - SESSION_SECRET
     - CLAUDE_CODE_OAUTH_TOKEN
     - HF_TOKEN
 
-# The container runs as user "node" (uid 1000): create these on the server first, see SPEC.md.
+# The container runs as user "node" (uid 1000): the workflow creates these on the server.
 volumes:
   - /var/lib/metafeed/data:/data
   - /var/lib/metafeed/codex:/home/node/.codex

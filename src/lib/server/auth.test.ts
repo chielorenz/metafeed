@@ -46,3 +46,11 @@ test('at most 5 login attempts per IP per minute', () => {
 	expect(tooManyAttempts('5.6.7.8', now + 10)).toBe(false);
 	expect(tooManyAttempts('1.2.3.4', now + 61_000)).toBe(false);
 });
+
+test('the session cookie is Secure unless the app is served over plain http', () => {
+	const options: unknown[] = [];
+	const cookies = { set: (_name: string, _value: string, opts: unknown) => void options.push(opts) } as unknown as Cookies;
+	startSession(cookies);
+	startSession(cookies, false);
+	expect(options).toMatchObject([{ secure: true }, { secure: false }]);
+});

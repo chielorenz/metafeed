@@ -15,13 +15,19 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/main'
+    # Only where the deploy is configured: a fork without METAFEED_HOST skips it.
+    if: github.ref == 'refs/heads/main' && vars.METAFEED_HOST != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       METAFEED_HOST: ${{ vars.METAFEED_HOST }}
       METAFEED_DEPLOY_HOST: ${{ vars.METAFEED_DEPLOY_HOST }}
       METAFEED_DEPLOY_USER: ${{ vars.METAFEED_DEPLOY_USER || 'root' }}
+      METAFEED_TZ: ${{ vars.METAFEED_TZ || 'Europe/Rome' }}
+      METAFEED_LLM_PROVIDER: ${{ vars.METAFEED_LLM_PROVIDER || 'claude' }}
+      METAFEED_APP_LANGUAGE: ${{ vars.METAFEED_APP_LANGUAGE || 'en' }}
+      METAFEED_VOICE_MODEL: ${{ vars.METAFEED_VOICE_MODEL }}
+      METAFEED_VOICE_URL: ${{ vars.METAFEED_VOICE_URL }}
       METAFEED_REGISTRY_USERNAME: ${{ github.actor }}
 
     steps:
@@ -53,7 +59,6 @@ jobs:
           : "${DEPLOY_SSH_KNOWN_HOSTS:?Set the DEPLOY_SSH_KNOWN_HOSTS repository variable}"
           : "${LOGIN_TOKEN:?Set the LOGIN_TOKEN repository secret}"
           : "${SESSION_SECRET:?Set the SESSION_SECRET repository secret}"
-          : "${CLAUDE_CODE_OAUTH_TOKEN:?Set the CLAUDE_CODE_OAUTH_TOKEN repository secret}"
           if (( ${#SESSION_SECRET} < 32 )); then
             echo 'SESSION_SECRET must contain at least 32 characters.' >&2
             exit 1

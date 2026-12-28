@@ -15,10 +15,10 @@
 // supported (iPhone) the pieces play as WAV files in a row, and the next track
 // is prepared while the current one plays.
 import { AudioStream, streamSupported } from './audio-stream.js';
-import { playerLog } from './player-log.svelte.js';
 import { restorePlaylist, savePlaylist, type Track } from './player-track.js';
 import { forSpeech, speechPieces } from './speech.js';
 import { loadVoice, loadWavEncoder } from './voice.js';
+import { m } from '#lib/i18n/index.js';
 
 type Status = 'idle' | 'loading' | 'playing' | 'paused' | 'error';
 
@@ -65,22 +65,14 @@ class Rendering {
 			this.hooks.onprogress?.(null);
 			this.sampleRate = tts.sampleRate;
 			const pieces = speechPieces(forSpeech(text));
-			playerLog.add(`«${track.title}»: testo pronto, ${pieces.length} pezzi`);
-			for (const [i, piece] of pieces.entries()) {
+			for (const piece of pieces) {
 				signal.throwIfAborted();
-				const start = performance.now();
 				const pcm = await tts.synth(piece, { signal });
 				signal.throwIfAborted();
-				const took = (performance.now() - start) / 1000;
-				const seconds = pcm.length / tts.sampleRate;
-				playerLog.add(
-					`pezzo ${i + 1}/${pieces.length} pronto: ${seconds.toFixed(1)} s di audio in ${took.toFixed(1)} s (${piece.length} caratteri)`
-				);
 				this.#pieces.push(pcm);
 				this.#notify();
 			}
 		} catch (error) {
-			if (!signal.aborted) playerLog.add(`generazione fallita: ${describe(error)}`);
 			this.#error = error;
 		} finally {
 			this.finished = true;
@@ -125,22 +117,9 @@ const ended = (audio: HTMLAudioElement, signal: AbortSignal) =>
 		const settle = (fn: () => void) => () => (stop.abort(), fn());
 		const options = { signal: stop.signal };
 		audio.addEventListener('ended', settle(resolve), options);
-		audio.addEventListener('error', settle(() => reject(audio.error ?? new Error('Audio non riproducibile'))), options);
+		audio.addEventListener('error', settle(() => reject(audio.error ?? new Error('The audio cannot be played'))), options);
 		signal.addEventListener('abort', settle(() => reject(signal.reason)), options);
 	});
-
-const describe = (error: unknown) =>
-	error instanceof Error ? `${error.name}: ${error.message}` : String(error);
-
-// The <audio> element's own events: a pause or a stall the player did not ask for.
-function watchAudio(audio: HTMLAudioElement) {
-	for (const type of ['pause', 'stalled', 'suspend', 'waiting', 'error']) {
-		audio.addEventListener(type, () => {
-			if (type === 'suspend' && audio.readyState >= 3) return; // fully loaded: normal
-			playerLog.add(`audio: ${type}${type === 'error' ? ` (${audio.error?.message || audio.error?.code})` : ''}`);
-		});
-	}
-}
 
 class Player {
 	status = $state<Status>('idle');
@@ -221,10 +200,10 @@ class Player {
 
 	/** Shared loading and error text for the listening controls. */
 	get notice() {
-		if (this.status === 'error') return `Lettura non riuscita: ${this.error}`;
+		if (this.status === 'error') return m.player.failed(this.error);
 		if (this.status !== 'loading') return '';
-		if (this.#fetching) return 'Preparo il testo…';
-		return this.progress === null ? 'Preparo la voce…' : `Scarico la voce… ${Math.round(this.progress * 100)}%`;
+		if (this.#fetching) return m.player.preparingText;
+		return this.progress === null ? m.player.preparingVoice : m.player.downloading(Math.round(this.progress * 100));
 	}
 
 	isQueued(key: string) {
@@ -277,7 +256,6 @@ class Player {
 
 	async pause() {
 		if (this.status !== 'playing') return;
-		playerLog.add('pausa');
 		this.#audio?.pause();
 		this.status = 'paused';
 		this.#playbackState('paused');
@@ -285,7 +263,6 @@ class Player {
 
 	async resume() {
 		if (this.status !== 'paused') return;
-		playerLog.add('ripresa');
 		// Between two pieces there is no file yet: the next one starts by itself.
 		if (this.#audio?.src) await this.#audio.play();
 		this.status = 'playing';
@@ -294,7 +271,6 @@ class Player {
 
 	/** Stops the current one; the queue stays. */
 	stop() {
-		if (this.current) playerLog.add('stop');
 		this.#halt();
 		this.#upcoming?.cancel();
 		this.#upcoming = undefined;
@@ -388,7 +364,6 @@ class Player {
 
 		const rendering = ready ?? new Rendering(track);
 		this.#rendering = rendering;
-		playerLog.add(`«${track.title}»: avvio${rendering.hasText ? ' (già preparato)' : ''}`);
 		rendering.hooks = {
 			ontext: () => run === this.#run && (this.#fetching = false),
 			onprogress: (share) => run === this.#run && (this.progress = share)
@@ -401,7 +376,6 @@ class Player {
 		} catch (error) {
 			if (run !== this.#run) return;
 			console.error(error);
-			playerLog.add(`«${track.title}»: errore, ${describe(error)}`);
 			// A failed one with more in the queue is skipped; otherwise it stays,
 			// with the error, to retry.
 			if (this.queue.length) return this.next();
@@ -415,7 +389,6 @@ class Player {
 	#element() {
 		if (this.#audio) return this.#audio;
 		const audio = (this.#audio = new Audio());
-		watchAudio(audio);
 		for (const type of ['timeupdate', 'waiting']) audio.addEventListener(type, () => this.#follow());
 		audio.addEventListener('error', () => {
 			// A broken stream is not used again: the next play makes a new one.
@@ -426,15 +399,8 @@ class Player {
 
 	// Plays what the element has (unless paused meanwhile); the first time,
 	// the track has started.
-	async #play(audio: HTMLAudioElement, track: Track, what: string) {
-		if (this.status !== 'paused') {
-			try {
-				await audio.play();
-			} catch (error) {
-				playerLog.add(`play rifiutato (${what}): ${describe(error)}`);
-				throw error;
-			}
-		}
+	async #play(audio: HTMLAudioElement, track: Track) {
+		if (this.status !== 'paused') await audio.play();
 		if (this.status === 'loading') {
 			this.status = 'playing';
 			this.#updateSession();
@@ -451,14 +417,13 @@ class Player {
 		if (!this.#stream) {
 			this.#stream = new AudioStream();
 			audio.src = this.#stream.url;
-			playerLog.add('flusso nuovo');
 		}
 		const at = audio.currentTime;
 		await this.#stream.cut(at);
 		if (run !== this.#run) return;
 		const segment: Segment = { track, rendering, start: at, end: null, cancelled: false };
 		this.#segments = [segment];
-		await this.#feed(segment, run, () => this.#play(audio, track, 'flusso'));
+		await this.#feed(segment, run, () => this.#play(audio, track));
 		this.#lookAhead(run);
 	}
 
@@ -472,7 +437,6 @@ class Player {
 			if (!pcm) break;
 			await stream.append(pcm, segment.rendering.sampleRate);
 			if (!live()) return;
-			playerLog.add(`«${segment.track.title}»: pezzo ${i + 1} nel flusso`);
 			if (i === 0) await onfirst?.();
 		}
 		await stream.seal();
@@ -488,12 +452,11 @@ class Player {
 		this.#lookingAhead = true;
 		const segment: Segment = { track, rendering: new Rendering(track), start: current.end, end: null, cancelled: false };
 		this.#segments.push(segment);
-		playerLog.add(`«${track.title}»: in coda nel flusso`);
 		this.#feed(segment, run)
 			.catch((error) => {
 				if (run !== this.#run || segment.cancelled) return;
 				// Skipped, as a failed track is when more follow.
-				playerLog.add(`«${track.title}»: errore, saltato (${describe(error)})`);
+				console.error(error);
 				this.#dropAhead();
 				this.#removeQueued(track.key);
 			})
@@ -529,7 +492,6 @@ class Player {
 		if (!audio || !this.#stream || !current) return;
 		const at = audio.currentTime;
 		if (ahead && at > ahead.start + 0.05) {
-			playerLog.add(`«${ahead.track.title}»: avvio (nel flusso)`);
 			this.#remember(current.track);
 			this.#segments = [ahead];
 			this.current = ahead.track;
@@ -541,7 +503,6 @@ class Player {
 			void this.#stream.trim(ahead.start - 1).catch(() => {});
 			this.#lookAhead(this.#run);
 		} else if (!ahead && !this.queue.length && current.end !== null && at >= current.end - END_SLACK) {
-			playerLog.add(`«${current.track.title}»: finito`);
 			this.#remember(current.track);
 			this.#segments = [];
 			this.#rendering = undefined;
@@ -566,11 +527,10 @@ class Player {
 			const url = URL.createObjectURL(encodeWav(pcm, rendering.sampleRate));
 			this.#urls.push(url);
 			audio.src = url;
-			await this.#play(audio, track, `pezzo ${i + 1}`);
+			await this.#play(audio, track);
 			await ended(audio, signal);
 		}
 		if (run !== this.#run) return;
-		playerLog.add(`«${track.title}»: finito`);
 		this.next();
 	}
 
@@ -614,13 +574,11 @@ class Player {
 		if (!('mediaSession' in navigator)) return;
 		const session = navigator.mediaSession;
 		session.metadata = this.current ? new MediaMetadata({ title: this.current.title, artist: 'Metafeed' }) : null;
-		// Logged: a pause from the system (call, headphones) comes this way too.
-		const action = (name: string, run: () => void) => () => (playerLog.add(`schermata di blocco: ${name}`), run());
-		session.setActionHandler('play', action('play', () => void this.toggle()));
-		session.setActionHandler('pause', action('pausa', () => void this.pause()));
-		session.setActionHandler('stop', action('stop', () => this.stop()));
-		session.setActionHandler('nexttrack', this.queue.length ? action('successivo', () => this.next()) : null);
-		session.setActionHandler('previoustrack', this.current ? action('precedente', () => this.previous()) : null);
+		session.setActionHandler('play', () => void this.toggle());
+		session.setActionHandler('pause', () => void this.pause());
+		session.setActionHandler('stop', () => this.stop());
+		session.setActionHandler('nexttrack', this.queue.length ? () => this.next() : null);
+		session.setActionHandler('previoustrack', this.current ? () => this.previous() : null);
 	}
 
 	#playbackState(state: MediaSessionPlaybackState) {

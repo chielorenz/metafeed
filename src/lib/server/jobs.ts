@@ -31,7 +31,7 @@ export async function runJobs() {
 		for (let job = claim(db); job; job = claim(db)) {
 			const handler = handlers.get(job.type);
 			try {
-				if (!handler) throw new Error(`Tipo di job sconosciuto: ${job.type}`);
+				if (!handler) throw new Error(`Unknown job type: ${job.type}`);
 				await handler.run(JSON.parse(job.payload));
 				complete(db, job.id);
 			} catch (error) {

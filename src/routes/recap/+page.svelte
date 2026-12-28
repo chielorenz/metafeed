@@ -1,14 +1,15 @@
 <script lang="ts">
+	import { m } from '#lib/i18n/index.js';
 	import { enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
 	import { SvelteSet } from 'svelte/reactivity';
 	import ArticleCard from '#lib/ArticleCard.svelte';
+	import FoxLoader from '#lib/FoxLoader.svelte';
 	import { postArticle, sendRead, type ArticleItem, type ListQuery } from '#lib/articles.js';
 	import { atTime } from '#lib/dates.js';
 	import Icon from '#lib/Icon.svelte';
 	import { pollWhileVisible } from '#lib/poll.js';
 	import Speak from '#lib/Speak.svelte';
-	import { count } from '#lib/text.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -41,7 +42,7 @@
 		try {
 			replace(await postArticle(article.id, action));
 		} catch {
-			articleError = 'Modifica non riuscita, riprova.';
+			articleError = m.recap.changeFailed;
 		} finally {
 			changing.delete(article.id);
 		}
@@ -55,77 +56,81 @@
 </script>
 
 <svelte:head>
-	<title>Recap · Metafeed</title>
+	<title>{m.nav.recap} · Metafeed</title>
 </svelte:head>
 
 {#if !recap}
-	<p class="intro">Un riassunto degli articoli che hai ancora da leggere.</p>
+	<p class="intro">{m.recap.intro}</p>
 	<form method="POST" action="?/refresh" {@attach enhance()}>
-		<button class="primary">Prepara il recap</button>
+		<button class="primary">{m.recap.prepare}</button>
 	</form>
 {:else if pending && !recap.text}
 	<div class="preparing">
-		<div class="recap-loader" aria-hidden="true"></div>
-		<p class="intro" role="status">Preparo il recap su {count(data.toRead, 'articolo', 'articoli')} da leggere…</p>
+		<FoxLoader size="10rem" />
+		<p class="intro" role="status">{m.recap.preparing(data.toRead)}</p>
 	</div>
 {:else}
-	<div class="tools">
-		{#if recap.text}
-			<Speak text={recap.text} title="Recap" prominent />
-		{/if}
-		<form method="POST" action="?/refresh" {@attach enhance()}>
-			<button
-				class={['icon-button', { spinning: pending }]}
-				disabled={pending}
-				aria-label="Aggiorna il recap"
-				title="Aggiorna il recap"><Icon name="refresh" /></button
-			>
-		</form>
-	</div>
-
-	{#if pending}
-		<p class="status updating" role="status">
-			<span class="recap-loader" aria-hidden="true"></span>
-			Aggiorno il recap…
-		</p>
-	{:else if recap.status === 'failed'}
-		<p class="error" role="alert">Aggiornamento non riuscito: {recap.error}</p>
-	{/if}
-
-	{#if recap.text}
-		<article class="reading-text recap-text" aria-label="Testo del recap">
-			{#each paragraphs as paragraph, i (i)}
-				<p>{paragraph}</p>
-			{/each}
-			{#if recap.generatedAt}
-				<footer class="status"><time datetime={recap.generatedAt}>Aggiornato {atTime(recap.generatedAt)}</time></footer>
-			{/if}
-		</article>
-
-		{#if picks.length}
-			<section class="picks" aria-labelledby="picks-title">
-				<h2 id="picks-title">Da non perdere</h2>
-				{#if articleError}
-					<p class="error" role="alert">{articleError}</p>
+	<!-- While a new one is written, the old recap stays in place behind a veil,
+	     not usable, with the fox in the middle of the screen. -->
+	<div class="recap-area">
+		<div class={['old', { stale: pending }]} inert={pending}>
+			<div class="tools">
+				{#if recap.text}
+					<Speak text={recap.text} title={m.nav.recap} prominent />
 				{/if}
-				<ul class="article-list">
-					{#each picks as { article, reason } (article.id)}
-						<li>
-							<ArticleCard
-								{article}
-								{reason}
-								query={inbox}
-								shortcuts={false}
-								onread={() => read(article)}
-								onarchive={() => change(article, { status: article.status === 'done' ? 'inbox' : 'done' })}
-								onsummary={() => !article.summary_status && change(article, { summary: true })}
-							/>
-						</li>
+				<form method="POST" action="?/refresh" {@attach enhance()}>
+					<button class="icon-button" aria-label={m.recap.refresh} title={m.recap.refresh}><Icon name="refresh" /></button>
+				</form>
+			</div>
+
+			{#if recap.status === 'failed'}
+				<p class="error" role="alert">{m.recap.failed(recap.error ?? '')}</p>
+			{/if}
+
+			{#if recap.text}
+				<article class="reading-text recap-text" aria-label={m.recap.text}>
+					{#each paragraphs as paragraph, i (i)}
+						<p>{paragraph}</p>
 					{/each}
-				</ul>
-			</section>
+					{#if recap.generatedAt}
+						<footer class="status"><time datetime={recap.generatedAt}>{m.recap.updated(atTime(recap.generatedAt))}</time></footer>
+					{/if}
+				</article>
+
+				{#if picks.length}
+					<section class="picks" aria-labelledby="picks-title">
+						<h2 id="picks-title">{m.recap.picks}</h2>
+						{#if articleError}
+							<p class="error" role="alert">{articleError}</p>
+						{/if}
+						<ul class="article-list">
+							{#each picks as { article, reason } (article.id)}
+								<li>
+									<ArticleCard
+										{article}
+										{reason}
+										query={inbox}
+										shortcuts={false}
+										onread={() => read(article)}
+										onarchive={() => change(article, { status: article.status === 'done' ? 'inbox' : 'done' })}
+										onsummary={() => !article.summary_status && change(article, { summary: true })}
+									/>
+								</li>
+							{/each}
+						</ul>
+					</section>
+				{/if}
+			{/if}
+		</div>
+		{#if pending}
+			<div class="veil">
+				<div class="preparing">
+					<FoxLoader size="10rem" />
+					<p class="intro" role="status">{m.recap.refreshing}</p>
+				</div>
+			</div>
 		{/if}
-	{/if}
+	</div>
 {/if}
 
 <style>
@@ -146,16 +151,10 @@
 		color: var(--muted);
 	}
 
+	/* When the recap was written, under its text. */
 	.status {
 		color: var(--muted);
 		font-size: 0.8rem;
-	}
-
-	.updating {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		gap: 0.5rem;
 	}
 
 	.recap-text {
@@ -178,29 +177,38 @@
 		font-weight: 600;
 	}
 
+	/* In the middle of the space under the header. */
 	.preparing {
 		display: grid;
+		align-content: center;
 		justify-items: center;
 		gap: 0.75rem;
-		margin-top: 1rem;
+		min-height: 55dvh;
 		text-align: center;
 	}
 
-	.recap-loader {
-		display: none;
+	.recap-area {
+		position: relative;
 	}
 
-	@media (prefers-reduced-motion: no-preference) {
-		.recap-loader {
-			display: block;
-			flex-shrink: 0;
-			inline-size: 7.5rem;
-			aspect-ratio: 240 / 218;
-			background: url('/volpe-loader-dark.webp') center / contain no-repeat;
-		}
+	/* The old recap, faded and blurred while the new one is written. The blur
+	   is on the content itself (not a backdrop-filter on a layer over it), so it
+	   fades out past its edges instead of stopping at a hard line. */
+	.old.stale {
+		filter: blur(2px);
+		opacity: 0.3;
+	}
 
-		.updating .recap-loader {
-			inline-size: 3rem;
-		}
+	/* Over the old recap, as tall as it (at least the fox's space). The fox
+	   sticks to the middle of the screen while the old recap scrolls under. */
+	.veil {
+		position: absolute;
+		inset: 0;
+		min-height: 55dvh;
+	}
+
+	.veil .preparing {
+		position: sticky;
+		top: calc(50dvh - 14rem);
 	}
 </style>

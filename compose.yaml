@@ -1,0 +1,42 @@
+# Self-hosting with Docker Compose: see the README.
+#
+#   cp .env.example .env    # then fill it in
+#   docker compose up -d --build                    # http://<server>:3000
+#   docker compose --profile https up -d --build    # https://$METAFEED_HOST, with Caddy
+services:
+  metafeed:
+    build: .
+    image: metafeed
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # Inside the container the data lives on the volume, whatever .env says.
+      DATABASE_PATH: /data/metafeed.db
+    ports:
+      - '${METAFEED_PORT:-3000}:3000'
+    volumes:
+      - data:/data
+      # Codex's login (codex login --device-auth, once): see the README.
+      - codex:/home/node/.codex
+
+  # Optional HTTPS in front of the app, with a Let's Encrypt certificate for
+  # METAFEED_HOST (its DNS must point to this server, ports 80 and 443 open).
+  # With it, set in .env: ORIGIN=https://<METAFEED_HOST>, ADDRESS_HEADER=X-Forwarded-For, XFF_DEPTH=1.
+  caddy:
+    profiles: [https]
+    image: caddy:2
+    restart: unless-stopped
+    command: caddy reverse-proxy --from '${METAFEED_HOST:-localhost}' --to metafeed:3000
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    volumes:
+      - caddy:/data
+    depends_on:
+      - metafeed
+
+volumes:
+  data:
+  codex:
+  caddy:

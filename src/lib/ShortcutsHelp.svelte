@@ -1,23 +1,24 @@
 <script lang="ts">
+	import { m } from '#lib/i18n/index.js';
 	// Keyboard shortcuts of the list, shown with "?".
 	let { onclose }: { onclose: () => void } = $props();
 
 	const shortcuts = [
-		['j / k', 'articolo successivo / precedente'],
-		['o', "apri la discussione (o l'originale)"],
-		['Invio', "apri la pagina dell'articolo (riassunto e domande)"],
-		['e', 'archivia / rimetti in lista'],
-		['s', 'riassumi'],
-		['u', "annulla l'ultima (di nuovo: la precedente)"],
-		['/', 'cerca'],
-		['r', 'aggiorna i feed'],
-		['?', 'mostra questo aiuto']
+		['j / k', m.shortcuts.keys.move],
+		['o', m.shortcuts.keys.open],
+		[m.shortcuts.enter, m.shortcuts.keys.page],
+		['e', m.shortcuts.keys.archive],
+		['s', m.shortcuts.keys.summarize],
+		['u', m.shortcuts.keys.undo],
+		['/', m.shortcuts.keys.search],
+		['r', m.shortcuts.keys.refresh],
+		['?', m.shortcuts.keys.help]
 	];
 </script>
 
 <div class="overlay" role="presentation" onclick={onclose}>
-	<div class="dialog" role="dialog" aria-modal="true" aria-label="Scorciatoie da tastiera">
-		<h2>Scorciatoie</h2>
+	<div class="dialog" role="dialog" aria-modal="true" aria-label={m.shortcuts.label}>
+		<h2>{m.shortcuts.title}</h2>
 		<dl>
 			{#each shortcuts as [key, description] (key)}
 				<dt><kbd>{key}</kbd></dt>

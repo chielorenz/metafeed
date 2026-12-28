@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import { forSpeech, speechPieces } from './speech.ts';
 
-test('forSpeech reads the dot inside numbers', () => {
-	assert.equal(forSpeech('È pre-1.0, Python 3.12.1. Fine.'), 'È pre-1 punto 0, Python 3 punto 12 punto 1. Fine.');
+test("forSpeech reads the dot inside numbers, with the language's word", () => {
+	assert.equal(forSpeech('It is pre-1.0, Python 3.12.1. Done.', 'point'), 'It is pre-1 point 0, Python 3 point 12 point 1. Done.');
+	assert.equal(forSpeech('È pre-1.0.', 'punto'), 'È pre-1 punto 0.');
 });
 
 test('speechPieces: whole sentences, a short first piece, then growing ones', () => {
-	const sentence = (n: number) => `Frase numero ${String(n).padStart(2, '0')} di una certa lunghezza per la prova.`; // 52
+	const sentence = (n: number) => `Sentence number ${String(n).padStart(2, '0')} of a certain length for the test.`; // 52
 	const text = Array.from({ length: 30 }, (_, i) => sentence(i + 1)).join(' ');
 	const pieces = speechPieces(text);
 	assert.equal(pieces.join(' '), text);
@@ -22,8 +23,8 @@ test('speechPieces: whole sentences, a short first piece, then growing ones', ()
 
 	// Sentences end at . ! ? and at line breaks; a sentence longer than the
 	// limit stays whole.
-	assert.deepEqual(speechPieces('Uno.\n\nDue!  Tre? Quattro', 1, 1), ['Uno.', 'Due!', 'Tre?', 'Quattro']);
-	assert.deepEqual(speechPieces(`Corta. ${'a'.repeat(50)}.`, 1), ['Corta.', `${'a'.repeat(50)}.`]);
-	assert.deepEqual(speechPieces('Breve.'), ['Breve.']);
+	assert.deepEqual(speechPieces('One.\n\nTwo!  Three? Four', 1, 1), ['One.', 'Two!', 'Three?', 'Four']);
+	assert.deepEqual(speechPieces(`Short. ${'a'.repeat(50)}.`, 1), ['Short.', `${'a'.repeat(50)}.`]);
+	assert.deepEqual(speechPieces('Brief.'), ['Brief.']);
 	assert.deepEqual(speechPieces('   '), []);
 });

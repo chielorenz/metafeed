@@ -1,4 +1,5 @@
 import { articleHref, sendRead, type ReadySummary } from './articles.js';
+import { m } from '#lib/i18n/index.js';
 
 /** Something to read: the text is fetched only when its turn comes. */
 export type Track = {
@@ -60,11 +61,11 @@ export function summaryTrack(
 			for (;;) {
 				const response = await fetch(`/api/articles/${article.id}`, { signal });
 				if (response.status === 202) {
-					if (Date.now() >= until) throw new Error('Il riassunto è ancora in preparazione');
+					if (Date.now() >= until) throw new Error(m.player.stillWriting);
 					await wait(SUMMARY_POLL_MS, signal);
 					continue;
 				}
-				if (response.status === 404) throw new Error('Riassunto non disponibile');
+				if (response.status === 404) throw new Error(m.player.unavailable);
 				if (!response.ok) throw new Error(`HTTP ${response.status}`);
 				return ((await response.json()) as { text: string }).text;
 			}

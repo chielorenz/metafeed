@@ -130,12 +130,12 @@ describe('a summary track', () => {
 			.fn()
 			.mockResolvedValueOnce(reply(202, { pending: true }))
 			.mockResolvedValueOnce(reply(202, { pending: true }))
-			.mockResolvedValueOnce(reply(200, { text: 'Il riassunto' }));
+			.mockResolvedValueOnce(reply(200, { text: 'The summary' }));
 		vi.stubGlobal('fetch', fetch);
 
 		const text = summaryTrack({ id: 7, title: 'Sette' }).text(new AbortController().signal);
 		await vi.advanceTimersByTimeAsync(6000);
-		expect(await text).toBe('Il riassunto');
+		expect(await text).toBe('The summary');
 		expect(fetch).toHaveBeenCalledTimes(3);
 		expect(fetch.mock.calls[0][0]).toBe('/api/articles/7');
 	});
@@ -151,7 +151,7 @@ describe('a summary track', () => {
 		await failed;
 
 		vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(404, {})));
-		await expect(summaryTrack({ id: 8, title: 'Otto' }).text(abort.signal)).rejects.toThrow('non disponibile');
+		await expect(summaryTrack({ id: 8, title: 'Otto' }).text(abort.signal)).rejects.toThrow('not available');
 	});
 
 	test('same key as from the page, so it is queued once', () => {
@@ -164,7 +164,7 @@ describe('a summary track', () => {
 		vi.useFakeTimers();
 		vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(reply(202, { pending: true }))));
 		const text = summaryTrack({ id: 7, title: 'Sette' }).text(new AbortController().signal);
-		const failed = expect(text).rejects.toThrow('Il riassunto è ancora in preparazione');
+		const failed = expect(text).rejects.toThrow('The summary is still being written');
 		await vi.advanceTimersByTimeAsync(10 * 60_000);
 		await failed;
 	});
@@ -186,18 +186,18 @@ test('restoring the playlist preserves the current row and removes duplicate key
 test('kept across reloads: summaries and texts, not the tracks that cannot be made again', async () => {
 	const tracks = [
 		summaryTrack({ id: 7, title: 'Sette' }),
-		textTrack({ key: 'recap', title: 'Recap', href: '/recap', text: 'Il recap' }),
+		textTrack({ key: 'recap', title: 'Recap', href: '/recap', text: 'The recap' }),
 		track('solo-in-memoria')
 	];
 	const saved = JSON.parse(JSON.stringify(saveTracks(tracks)));
 	expect(saved).toEqual([
 		{ key: '/articles/7', title: 'Sette', href: '/articles/7', source: { article: 7 } },
-		{ key: 'recap', title: 'Recap', href: '/recap', source: { text: 'Il recap' } }
+		{ key: 'recap', title: 'Recap', href: '/recap', source: { text: 'The recap' } }
 	]);
 
 	const restored = restoreTracks(saved);
 	expect(keys(restored)).toEqual(['/articles/7', 'recap']);
-	expect(await restored[1].text(new AbortController().signal)).toBe('Il recap');
+	expect(await restored[1].text(new AbortController().signal)).toBe('The recap');
 	expect(restored[0].onstart).toBeTypeOf('function');
 
 	// Anything else is dropped.

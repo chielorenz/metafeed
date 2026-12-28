@@ -5,7 +5,7 @@ let icons = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent()
     .deletingLastPathComponent()
     .appendingPathComponent("static/icons", isDirectory: true)
-let source = icons.appendingPathComponent("icon-dark.svg")
+let source = icons.appendingPathComponent("icon.svg")
 let background = NSColor(srgbRed: 24.0 / 255, green: 24.0 / 255, blue: 29.0 / 255, alpha: 1)
 
 guard let fox = NSImage(contentsOf: source) else {

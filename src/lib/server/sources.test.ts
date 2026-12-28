@@ -37,7 +37,7 @@ test('last sync is the latest fetch of an enabled source', () => {
 
 test('feed addresses: http(s) only, normalized', () => {
 	expect(checkFeedUrl('  https://Example.org/feed ')).toEqual({ url: 'https://example.org/feed' });
-	expect(checkFeedUrl('example.org/feed')).toEqual({ error: 'URL non valido.' });
+	expect(checkFeedUrl('example.org/feed')).toEqual({ error: 'Invalid URL.' });
 	expect(checkFeedUrl('ftp://example.org/feed')).toHaveProperty('error');
 	expect(checkFeedUrl('javascript:alert(1)')).toHaveProperty('error');
 });

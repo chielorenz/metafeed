@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { m } from '#lib/i18n/index.js';
 	import type { ArticleItem } from './articles.js';
 	import Icon from './Icon.svelte';
 
@@ -17,11 +18,11 @@
 		target="_blank"
 		rel="noopener noreferrer"
 		draggable="false"
-		title={labels ? undefined : shortcut ? 'Apri la discussione (o)' : 'Apri la discussione'}
+		title={labels ? undefined : shortcut ? `${m.card.discussion} (o)` : m.card.discussion}
 		onclick={onread}
 	>
 		<Icon name="comment" />
-		{#if labels}Commenti{/if}
+		{#if labels}{m.card.comments}{/if}
 	</a>
 {/if}
 {#if article.url && article.url !== article.comments_url}
@@ -31,10 +32,10 @@
 		target="_blank"
 		rel="noopener noreferrer"
 		draggable="false"
-		title={labels ? undefined : "Apri l'originale"}
+		title={labels ? undefined : m.card.openOriginal}
 		onclick={onread}
 	>
 		<Icon name="external" />
-		{#if labels}Originale{/if}
+		{#if labels}{m.card.original}{/if}
 	</a>
 {/if}

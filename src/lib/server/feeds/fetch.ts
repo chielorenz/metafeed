@@ -1,6 +1,7 @@
 import { getDb } from '../db.js';
 import { retentionCutoff } from '../maintenance.js';
 import { parseFeed } from './parse.js';
+import { m } from '#lib/i18n/index.js';
 
 type SourceRow = {
 	id: number;
@@ -11,6 +12,23 @@ type SourceRow = {
 
 const TIMEOUT = 20_000;
 const REFRESH_EVERY_MINUTES = 30;
+// Real feeds are well under this; a bigger body (a wrong URL, a hostile
+// server) would only fill memory and slow the regex parser.
+const MAX_BYTES = 10 * 1024 * 1024;
+
+// The body as text, refusing it past MAX_BYTES without reading it all.
+async function readCapped(response: Response) {
+	if (Number(response.headers.get('content-length')) > MAX_BYTES) throw new Error(m.errors.feedTooLarge);
+	if (!response.body) return '';
+	const chunks: Uint8Array[] = [];
+	let size = 0;
+	for await (const chunk of response.body) {
+		size += chunk.byteLength;
+		if (size > MAX_BYTES) throw new Error(m.errors.feedTooLarge);
+		chunks.push(chunk);
+	}
+	return new TextDecoder().decode(Buffer.concat(chunks));
+}
 
 // Downloads one source and stores its new articles. Returns how many were added.
 async function fetchSource(source: SourceRow) {
@@ -33,7 +51,7 @@ async function fetchSource(source: SourceRow) {
 		}
 		if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
-		const feed = parseFeed(await response.text(), response.url || source.url);
+		const feed = parseFeed(await readCapped(response), response.url || source.url);
 
 		const insert = db.prepare(
 			`INSERT INTO articles (source_id, guid, url, comments_url, title, author, published_at, content, image_url)

@@ -60,5 +60,20 @@ test('errors are recorded on the source', async () => {
 
 	serve(new Response('<html><body>not a feed</body></html>'));
 	await fetchSourceById(id);
-	expect(source(id).error).toMatch(/non è un feed/);
+	expect(source(id).error).toMatch(/not an RSS or Atom feed/);
+});
+
+test('a body over the size limit is refused, declared or not', async () => {
+	const id = addSource('https://blog.example/huge')!;
+	vi.spyOn(console, 'error').mockImplementation(() => {});
+	const huge = 'x'.repeat(10 * 1024 * 1024 + 1);
+
+	serve(new Response(huge));
+	expect(await fetchSourceById(id)).toBe(0);
+	expect(source(id).error).toBe('Feed too large');
+
+	getDb().prepare('UPDATE sources SET error = NULL WHERE id = ?').run(id);
+	serve(new Response('', { headers: { 'content-length': String(huge.length) } }));
+	await fetchSourceById(id);
+	expect(source(id).error).toBe('Feed too large');
 });

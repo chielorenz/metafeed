@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { m } from '#lib/i18n/index.js';
 	import { onDestroy, tick } from 'svelte';
 	import { flip } from 'svelte/animate';
 	import { prefersReducedMotion } from 'svelte/motion';
@@ -24,7 +25,6 @@
 	import { player } from '#lib/player.svelte.js';
 	import { summaryTrack } from '#lib/player-track.js';
 	import { pollWhileVisible } from '#lib/poll.js';
-	import { count } from '#lib/text.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -36,10 +36,17 @@
 	let next = $derived(data.next);
 
 	let readyIds = $derived(data.readyIds);
-	// Ready summaries not yet in the queue or playing: what "Aggiungi alla coda" would add.
+	// Ready summaries not yet in the queue or playing: what "Add to queue" would add.
 	let readyCount = $derived.by(() => {
 		const unavailable = new Set(player.queueRows.map((track) => track.key));
 		return readyIds.filter((id) => !unavailable.has(articleHref(id))).length;
+	});
+	// The server does not know the queue (it is in the browser): until the page
+	// is hydrated the count may be off, so the box keeps its place but shows
+	// nothing, and the right number appears once, without changing under you.
+	let hydrated = $state(false);
+	$effect(() => {
+		hydrated = true;
 	});
 	let addingSummaries = $state(false);
 	let countRequest = 0;
@@ -82,7 +89,7 @@
 			if (data.query !== query) return;
 			if (request === countRequest) readyIds = summaries.map((summary) => summary.id);
 		} catch {
-			if (data.query === query) message = 'Impossibile aggiungere i riassunti alla coda, riprova.';
+			if (data.query === query) message = m.feed.queueFailed;
 		} finally {
 			addingSummaries = false;
 		}
@@ -135,12 +142,12 @@
 	let message = $state('');
 
 	// An article moved out of this list (archived, or back in the list from the
-	// archive) stays in its place as a thin row with "Annulla", until the list
+	// archive) stays in its place as a thin row with "Undo", until the list
 	// is loaded again. `moved` is their order, for "u".
 	let moved = $state<number[]>([]);
 	const isMoved = (article: ArticleItem) => article.status !== data.query.status;
 
-	// Moved ones next to each other share one row, "N archiviati · Annulla"
+	// Moved ones next to each other share one row, "N archived · Undo"
 	// (the last one moved), which opens to show them one by one.
 	let rows = $derived(listRows(articles, isMoved));
 	const expanded = new SvelteSet<number>();
@@ -151,7 +158,7 @@
 	// A row of moved ones keeps its key while it grows: the first one moved.
 	const rowKey = (row: Row) => (row.moved ? `moved-${movedIn(row)[0] ?? row.items[0].id}` : `article-${row.items[0].id}`);
 	const movedLabel = (n: number) =>
-		data.query.status === 'inbox' ? count(n, 'archiviato', 'archiviati') : count(n, 'rimesso in lista', 'rimessi in lista');
+		data.query.status === 'inbox' ? m.feed.movedOut(n) : m.feed.movedBack(n);
 	const isOpen = (row: Row) => row.items.length > 1 && row.items.some((a) => expanded.has(a.id));
 	function setOpen(row: Row, open: boolean) {
 		for (const a of row.items) {
@@ -180,7 +187,7 @@
 			if (data.query !== query) return;
 			replace(article);
 			moved = moved.filter((id) => id !== article.id);
-			message = 'Salvataggio non riuscito, riprova.';
+			message = m.feed.saveFailed;
 		}
 	}
 
@@ -207,7 +214,7 @@
 				if (saved.summary_status === 'done') void refreshReadyCount();
 			}
 		} catch {
-			if (data.query === query) message = 'Richiesta del riassunto non riuscita, riprova.';
+			if (data.query === query) message = m.feed.summaryFailed;
 		}
 	}
 
@@ -272,7 +279,7 @@
 			next = page.next;
 		} catch {
 			if (data.query !== query) return;
-			message = 'Caricamento non riuscito, riprova.';
+			message = m.feed.loadFailed;
 			loadFailed = true;
 		} finally {
 			loadingMore = false;
@@ -292,7 +299,7 @@
 			await refreshAll();
 			selected = -1;
 		} catch {
-			message = 'Aggiornamento non riuscito, riprova.';
+			message = m.feed.refreshFailed;
 		} finally {
 			refreshing = false;
 		}
@@ -398,8 +405,8 @@
 
 <div class="bar">
 	<!-- The filters (search, source) stay when switching tab. -->
-	<nav class="tabs" aria-label="Stato">
-		{#each [['inbox', 'In arrivo'], ['done', 'Archiviati']] as const as [status, label] (status)}
+	<nav class="tabs" aria-label={m.feed.status}>
+		{#each [['inbox', m.feed.inbox], ['done', m.feed.archived]] as const as [status, label] (status)}
 			<a
 				href={listUrl(data.query, { status })}
 				aria-current={data.query.status === status ? 'page' : undefined}>{label}</a
@@ -410,7 +417,7 @@
 		class={['icon-button', 'filter', { on: filtering }]}
 		aria-expanded={showFilters}
 		aria-controls="filters"
-		title={filtering ? 'Togli i filtri' : 'Cerca e filtra (/)'}
+		title={filtering ? m.feed.clearFilters : m.feed.filter}
 		onclick={toggleFilters}><Icon name={showFilters && filtering ? 'close' : 'filter'} /></button
 	>
 </div>
@@ -430,8 +437,8 @@
 			bind:value={searchText}
 			type="search"
 			name="q"
-			placeholder="Cerca"
-			aria-label="Cerca"
+			placeholder={m.feed.search}
+			aria-label={m.feed.search}
 			autocomplete="off"
 			oninput={() => search(searchText)}
 			onkeydown={(event) => {
@@ -442,14 +449,14 @@
 			}}
 		/>
 		<select
-			aria-label="Fonte"
+			aria-label={m.feed.source}
 			value={data.query.source ?? ''}
 			onchange={(event) => {
 				const source = Number(event.currentTarget.value) || null;
 				void goto(listUrl(data.query, { source }), { replace: true, reset: false });
 			}}
 		>
-			<option value="">Tutte le fonti</option>
+			<option value="">{m.feed.allSources}</option>
 			{#each data.sources as source (source.id)}
 				<option value={source.id}>{source.name}</option>
 			{/each}
@@ -462,11 +469,11 @@
 {/if}
 
 {#if readyCount > 0}
-	<div class="ready-summaries">
-		<strong>{count(readyCount, 'riassunto pronto', 'riassunti pronti')}</strong>
+	<div class={['ready-summaries', { unsure: !hydrated }]}>
+		<strong>{m.feed.summariesReady(readyCount)}</strong>
 		<button class="ghost" onclick={addReadySummaries} disabled={addingSummaries}>
 			<Icon name="queue" size={18} />
-			{addingSummaries ? 'Aggiungo…' : 'Aggiungi alla coda'}
+			{addingSummaries ? m.feed.adding : m.feed.addToQueue}
 		</button>
 	</div>
 {/if}
@@ -474,13 +481,13 @@
 {#if articles.length === 0}
 	<p class="empty">
 		{#if data.sources.length === 0}
-			Nessuna fonte. <a href="/settings">Aggiungi un feed</a> per iniziare.
+			{m.feed.noSources} <a href="/settings">{m.feed.addFeed}</a> {m.feed.toStart}
 		{:else if filtering}
-			Nessun articolo trovato.
+			{m.feed.noResults}
 		{:else if data.query.status === 'inbox'}
-			Lista vuota: hai archiviato tutto.
+			{m.feed.emptyInbox}
 		{:else}
-			Nessun articolo archiviato.
+			{m.feed.emptyArchive}
 		{/if}
 	</p>
 {:else}
@@ -503,16 +510,16 @@
 					{const last = $derived(lastMoved(row))}
 					{const inside = $derived(selected >= row.start && selected < row.start + row.items.length)}
 					<div class={['moved', { selected: inside }]} in:fade={{ duration: 150 }}>
-						<button class="what count" onclick={() => setOpen(row, true)} aria-expanded="false" title="Mostrali">
+						<button class="what count" onclick={() => setOpen(row, true)} aria-expanded="false" title={m.feed.showThem}>
 							{movedLabel(row.items.length)} <Icon name="down" size={14} />
 						</button>
-						<span class="which">{last.title}</span>
-						<button onclick={() => restore(last)} title="Annulla l'ultimo">Annulla</button>
+						<span class="which truncate">{last.title}</span>
+						<button onclick={() => restore(last)} title={m.feed.undoLast}>{m.feed.undo}</button>
 					</div>
 				{:else}
 					{#if row.items.length > 1}
 						<div class="moved">
-							<button class="what count" onclick={() => setOpen(row, false)} aria-expanded="true" title="Raggruppali">
+							<button class="what count" onclick={() => setOpen(row, false)} aria-expanded="true" title={m.feed.groupThem}>
 								{movedLabel(row.items.length)} <Icon name="up" size={14} />
 							</button>
 						</div>
@@ -524,9 +531,9 @@
 							data-index={row.start + i}
 							in:fade={{ duration: 150 }}
 						>
-							<span class="what">{article.status === 'done' ? 'Archiviato' : 'Rimesso in lista'}</span>
-							<span class="which">{article.title}</span>
-							<button onclick={() => restore(article)}>Annulla</button>
+							<span class="what">{article.status === 'done' ? m.feed.archivedOne : m.feed.movedBackOne}</span>
+							<span class="which truncate">{article.title}</span>
+							<button onclick={() => restore(article)}>{m.feed.undo}</button>
 						</div>
 					{/each}
 				{/if}
@@ -536,7 +543,7 @@
 
 	{#if hasMore}
 		<button class="more" onclick={loadMore} disabled={loadingMore} {@attach watchEnd}>
-			{loadingMore ? 'Carico…' : 'Carica altri'}
+			{loadingMore ? m.feed.loading : m.feed.loadMore}
 		</button>
 	{/if}
 {/if}
@@ -655,11 +662,8 @@
 	}
 
 	.which {
-		overflow: hidden;
 		flex: 1;
 		min-width: 0;
-		white-space: nowrap;
-		text-overflow: ellipsis;
 	}
 
 	.moved button {
@@ -672,7 +676,7 @@
 		font-weight: 600;
 	}
 
-	/* "N archiviati ▾": opens or closes the group. */
+	/* "N archived ▾": opens or closes the group. */
 	.moved button.count {
 		display: inline-flex;
 		gap: 0.25rem;
@@ -680,5 +684,9 @@
 		padding: 0.3rem 0;
 		color: var(--fg);
 		font-weight: 500;
+	}
+
+	.ready-summaries.unsure > * {
+		visibility: hidden;
 	}
 </style>

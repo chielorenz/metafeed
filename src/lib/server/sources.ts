@@ -1,5 +1,6 @@
 // Feeds (sources): listing, adding, enabling and removing them.
 import { getDb } from './db.js';
+import { m } from '#lib/i18n/index.js';
 
 type Source = {
 	id: number;
@@ -46,10 +47,10 @@ export function checkFeedUrl(text: string): { url: string } | { error: string } 
 	try {
 		url = new URL(text.trim());
 	} catch {
-		return { error: 'URL non valido.' };
+		return { error: m.settings.invalidUrl };
 	}
 	if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-		return { error: "L'URL deve iniziare con http:// o https://." };
+		return { error: m.settings.httpOnly };
 	}
 	return { url: url.href };
 }

@@ -1,44 +1,45 @@
 <script lang="ts">
+	import { m } from '#lib/i18n/index.js';
 	import { listUrl } from '#lib/articles.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 
-	const integer = new Intl.NumberFormat('it-IT', { useGrouping: 'always' });
-	const dollars = new Intl.NumberFormat('it-IT', {
+	const integer = new Intl.NumberFormat(m.locale, { useGrouping: 'always' });
+	const dollars = new Intl.NumberFormat(m.locale, {
 		style: 'currency',
 		currency: 'USD',
 		currencyDisplay: 'code',
 		maximumFractionDigits: 4
 	});
-	const date = new Intl.DateTimeFormat('it-IT', { dateStyle: 'medium', timeZone: 'Europe/Rome' });
+	let date = $derived(new Intl.DateTimeFormat(m.locale, { dateStyle: 'medium', timeZone: data.timeZone }));
 
-	const features = [{ key: 'summary', label: 'Riassunti' }, { key: 'recap', label: 'Recap' }] as const;
+	const features = [{ key: 'summary', label: m.stats.summaries }, { key: 'recap', label: m.stats.recap }] as const;
 	let usage = $derived(features.map(({ key }) => data.usage.find((row) => row.kind === key)));
 	let articleMetrics = $derived([
-		{ label: 'Da leggere', value: data.articles.unread },
-		{ label: 'In archivio', value: data.articles.archived },
-		{ label: 'Archiviati nel tempo', value: data.archive.total }
+		{ label: m.stats.toRead, value: data.articles.unread },
+		{ label: m.stats.archived, value: data.articles.archived },
+		{ label: m.stats.archivedTotal, value: data.archive.total }
 	]);
 	let usageRows = $derived([
-		{ label: 'Risposte conteggiate', values: usage.map((row) => row && integer.format(row.responses)) },
-		{ label: 'Token totali', values: usage.map((row) => row && integer.format(row.input + row.output)) },
-		{ label: 'In ingresso', values: usage.map((row) => row && integer.format(row.input)) },
-		{ label: 'Di cui da cache', values: usage.map((row) => row && integer.format(row.cached)) },
-		{ label: 'In uscita', values: usage.map((row) => row && integer.format(row.output)) },
-		{ label: 'Stima a prezzi API', values: usage.map((row) => row?.costUsd == null ? null : dollars.format(row.costUsd)) }
+		{ label: m.stats.answers, values: usage.map((row) => row && integer.format(row.responses)) },
+		{ label: m.stats.tokens, values: usage.map((row) => row && integer.format(row.input + row.output)) },
+		{ label: m.stats.input, values: usage.map((row) => row && integer.format(row.input)) },
+		{ label: m.stats.cached, values: usage.map((row) => row && integer.format(row.cached)) },
+		{ label: m.stats.output, values: usage.map((row) => row && integer.format(row.output)) },
+		{ label: m.stats.estimate, values: usage.map((row) => row?.costUsd == null ? null : dollars.format(row.costUsd)) }
 	]);
 </script>
 
 <svelte:head>
-	<title>Statistiche · Metafeed</title>
+	<title>{m.stats.title} · Metafeed</title>
 </svelte:head>
 
-<a class="back" href="/settings">← Impostazioni</a>
-<h1 class="page-title">Statistiche</h1>
+<a class="back" href="/settings">{m.stats.back}</a>
+<h1 class="page-title">{m.stats.title}</h1>
 
 <section aria-labelledby="reading-title">
-	<h2 id="reading-title">Lettura</h2>
+	<h2 id="reading-title">{m.stats.reading}</h2>
 	<dl class="metrics">
 		{#each articleMetrics as { label, value } (label)}
 			<div>
@@ -48,30 +49,29 @@
 		{/each}
 	</dl>
 	<p class="hint">
-		Il totale storico include l’archivio al {date.format(new Date(data.archive.startedAt))}
-		e le prime archiviazioni successive.
+		{m.stats.totalNote(date.format(new Date(data.archive.startedAt)))}
 	</p>
 	<dl class="counts">
-		<div><dt>Articoli presenti</dt><dd>{integer.format(data.articles.total)}</dd></div>
-		<div><dt>In lista</dt><dd>{integer.format(data.articles.inbox)}</dd></div>
-		<div><dt>Letti</dt><dd>{integer.format(data.articles.read)}</dd></div>
-		<div><dt>Con riassunto</dt><dd>{integer.format(data.articles.summarized)}</dd></div>
+		<div><dt>{m.stats.stored}</dt><dd>{integer.format(data.articles.total)}</dd></div>
+		<div><dt>{m.stats.inList}</dt><dd>{integer.format(data.articles.inbox)}</dd></div>
+		<div><dt>{m.stats.read}</dt><dd>{integer.format(data.articles.read)}</dd></div>
+		<div><dt>{m.stats.summarized}</dt><dd>{integer.format(data.articles.summarized)}</dd></div>
 	</dl>
 </section>
 
 <section aria-labelledby="usage-title">
 	<div class="section-heading">
-		<h2 id="usage-title">Consumo IA</h2>
-		<nav aria-label="Periodo del consumo IA">
-			<a href="/stats" class="ghost" aria-current={!data.recent ? 'page' : undefined}>Tutto</a>
-			<a href="/stats?period=30" class="ghost" aria-current={data.recent ? 'page' : undefined}>Ultimi 30 giorni</a>
+		<h2 id="usage-title">{m.stats.usage}</h2>
+		<nav aria-label={m.stats.period}>
+			<a href="/stats" class="ghost" aria-current={!data.recent ? 'page' : undefined}>{m.stats.allTime}</a>
+			<a href="/stats?period=30" class="ghost" aria-current={data.recent ? 'page' : undefined}>{m.stats.last30}</a>
 		</nav>
 	</div>
 	{#if data.usage.length}
 		<table aria-labelledby="usage-title">
 			<thead>
 				<tr>
-					<th scope="col">Misura</th>
+					<th scope="col">{m.stats.measure}</th>
 					{#each features as { key, label } (key)}
 						<th scope="col">{label}</th>
 					{/each}
@@ -88,25 +88,25 @@
 			</tbody>
 		</table>
 	{:else}
-		<p class="hint">Nessun consumo registrato per questo periodo.</p>
+		<p class="hint">{m.stats.noUsage}</p>
 	{/if}
 	<p class="hint">
-		Lo storico dei recap parte dal {date.format(new Date(data.archive.startedAt))}.
-		I riassunti precedenti con dati disponibili compaiono solo in «Tutto».
-		La stima include solo le risposte per cui il fornitore riporta un prezzo API.
+		{m.stats.recapSince(date.format(new Date(data.archive.startedAt)))}
+		{m.stats.olderSummaries}
+		{m.stats.estimateNote}
 	</p>
 </section>
 
 <section aria-labelledby="sources-title">
-	<h2 id="sources-title">Sorgenti</h2>
+	<h2 id="sources-title">{m.stats.sources}</h2>
 	{#if data.sources.length}
 		<table aria-labelledby="sources-title">
 			<thead>
 				<tr>
-					<th scope="col">Sorgente</th>
-					<th scope="col">Articoli</th>
-					<th scope="col">Da leggere</th>
-					<th scope="col">Archiviati</th>
+					<th scope="col">{m.stats.source}</th>
+					<th scope="col">{m.stats.articles}</th>
+					<th scope="col">{m.stats.toRead}</th>
+					<th scope="col">{m.stats.archived}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -114,7 +114,7 @@
 					<tr>
 						<th scope="row">
 							<a href={listUrl({ status: 'inbox', q: null, source: source.id })}>{source.name}</a>
-							{#if !source.enabled}<small>Disattivata</small>{/if}
+							{#if !source.enabled}<small>{m.stats.paused}</small>{/if}
 						</th>
 						<td>{integer.format(source.articles)}</td>
 						<td>{integer.format(source.unread)}</td>
@@ -124,7 +124,7 @@
 			</tbody>
 		</table>
 	{:else}
-		<p class="hint">Nessuna sorgente configurata.</p>
+		<p class="hint">{m.stats.noSources}</p>
 	{/if}
 </section>
 

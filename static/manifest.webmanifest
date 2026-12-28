@@ -1,13 +1,13 @@
 {
 	"name": "Metafeed",
 	"short_name": "Metafeed",
-	"description": "Lettore di notizie personale con riassunti e recap",
-	"lang": "it",
+	"description": "Personal news reader with summaries and recaps",
+	"lang": "en",
 	"start_url": "/",
 	"scope": "/",
 	"display": "standalone",
-	"background_color": "#fcfcfd",
-	"theme_color": "#fcfcfd",
+	"background_color": "#18181d",
+	"theme_color": "#18181d",
 	"icons": [
 		{ "src": "/icons/icon-192.png?v=3", "sizes": "192x192", "type": "image/png", "purpose": "any" },
 		{ "src": "/icons/icon-512.png?v=3", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }

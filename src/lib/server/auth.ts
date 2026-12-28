@@ -19,11 +19,15 @@ export function checkToken(token: string) {
 	return safeEqual(token, LOGIN_TOKEN);
 }
 
-export function startSession(cookies: Cookies) {
+// `secure` when the app is served over https (behind a TLS proxy, ORIGIN says
+// so): a self-hosted install reached over plain http on the home network
+// could never keep a Secure cookie.
+export function startSession(cookies: Cookies, secure = true) {
 	const issued = Date.now().toString();
 	cookies.set(COOKIE, `${issued}.${sign(issued)}`, {
 		path: '/',
 		httpOnly: true,
+		secure,
 		sameSite: 'lax',
 		maxAge: ONE_YEAR
 	});

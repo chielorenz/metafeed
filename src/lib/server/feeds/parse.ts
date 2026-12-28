@@ -1,5 +1,6 @@
 // Minimal RSS 2.0 / RSS 1.0 (RDF) / Atom parser, based on regular expressions.
 // Good enough for well-formed feeds; it does not try to be a full XML parser.
+import { m } from '#lib/i18n/index.js';
 
 type FeedItem = {
 	guid: string;
@@ -162,7 +163,7 @@ function parseItem(xml: string, isAtom: boolean, base: string): FeedItem | null 
 		guid,
 		url,
 		commentsUrl: isAtom ? null : discussion(absolute(value(xml, 'comments'), base), url),
-		title: (rawTitle && stripTags(rawTitle)) || (content && stripTags(content).slice(0, 120)) || '(senza titolo)',
+		title: (rawTitle && stripTags(rawTitle)) || (content && stripTags(content).slice(0, 120)) || m.errors.untitled,
 		author: author && stripTags(author),
 		publishedAt: toIso(value(xml, 'pubDate', 'published', 'dc:date', 'updated')),
 		content,
@@ -177,7 +178,7 @@ export function parseFeed(xml: string, feedUrl: string): Feed {
 	const isAtom = /<feed[\s>]/i.test(xml) && !/<rss[\s>]/i.test(xml);
 	const itemBlocks = isAtom ? blocks(xml, 'entry') : blocks(xml, 'item');
 	if (itemBlocks.length === 0 && !/<(rss|feed|rdf:RDF)[\s>]/i.test(xml)) {
-		throw new Error('Il contenuto non è un feed RSS o Atom.');
+		throw new Error(m.errors.notAFeed);
 	}
 
 	// The feed title is the first <title> outside of items.

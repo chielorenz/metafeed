@@ -38,10 +38,12 @@ export function nextPath(url: URL) {
 }
 
 // No framing (the OAuth consent page must not be clickjacked), no MIME
-// sniffing, no full URLs (article ids) leaked to the sites the app links to.
+// sniffing, no full URLs (article ids) leaked to the sites the app links to,
+// https only (browsers ignore HSTS over plain http, so local dev is unaffected).
 export const SECURITY_HEADERS = {
 	'x-frame-options': 'DENY',
 	'content-security-policy': "frame-ancestors 'none'",
 	'x-content-type-options': 'nosniff',
-	'referrer-policy': 'strict-origin-when-cross-origin'
+	'referrer-policy': 'strict-origin-when-cross-origin',
+	'strict-transport-security': 'max-age=31536000'
 };

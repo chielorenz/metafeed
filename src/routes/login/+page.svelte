@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { m } from '#lib/i18n/index.js';
 	import BrandMark from '#lib/BrandMark.svelte';
 	import type { PageProps } from './$types';
 
@@ -17,13 +18,13 @@
 		</header>
 		<form method="POST">
 			<label>
-				Token di accesso
+				{m.login.token}
 				<input name="token" type="password" autocomplete="current-password" required />
 			</label>
 			{#if form?.error}
 				<p class="error" role="alert">{form.error}</p>
 			{/if}
-			<button class="primary">Entra</button>
+			<button class="primary">{m.login.submit}</button>
 		</form>
 	</div>
 </main>
@@ -46,7 +47,7 @@
 	}
 
 	.brand {
-		/* Logo proporzionato al titolo, così scalano insieme. */
+		/* The logo sized from the title, so they scale together. */
 		font-size: clamp(1.45rem, 6vw, 1.9rem);
 		--brand-mark-size: 1.5em;
 		display: flex;
@@ -58,7 +59,7 @@
 
 	.brand h1 {
 		margin: 0;
-		/* Centra sulle maiuscole invece che sull'intera line box. */
+		/* Centered on the capitals, not the whole line box. */
 		text-box: trim-both cap alphabetic;
 		font-size: 1em;
 		font-weight: 650;
@@ -87,12 +88,6 @@
 		min-inline-size: 0;
 		background: var(--bg);
 		font-size: 1rem;
-	}
-
-	input:focus-visible,
-	button:focus-visible {
-		outline: 2px solid var(--accent);
-		outline-offset: 2px;
 	}
 
 	.error {

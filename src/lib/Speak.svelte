@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { m } from '#lib/i18n/index.js';
 	// Listen to a text, now (▶, then ⏸ while it plays) or later (queue): quiet
 	// grey actions that turn accent when on, like the icons on the list cards. The reading is done by the
 	// app-wide player, whose bar has the other controls, so it goes on after
@@ -42,7 +43,7 @@
 			onclick={listen}
 			disabled={current && player.status === 'loading'}
 			><Icon name={playing ? 'pause' : 'play'} size={prominent ? 16 : 14} />
-			{playing ? (prominent ? 'Pausa' : 'In ascolto') : current && player.status === 'paused' ? 'Riprendi' : 'Ascolta'}</button
+			{playing ? (prominent ? m.player.pause : m.player.listening) : current && player.status === 'paused' ? m.player.resume : m.player.listen}</button
 		>
 		{#if prominent || !current}
 			<button
@@ -50,9 +51,9 @@
 				onclick={() => (queued ? player.dequeue(key) : player.enqueue(track()))}
 				disabled={current}
 				aria-pressed={prominent ? queued : undefined}
-				title={queued ? 'Togli dalla coda' : 'Ascolta dopo'}
+				title={queued ? m.player.dequeue : m.player.listenLater}
 				><Icon name={queued ? 'queued' : 'queue'} size={16} />
-				{prominent && !queued ? 'Aggiungi alla coda' : 'In coda'}</button
+				{prominent && !queued ? m.player.addToQueue : m.player.queued}</button
 			>
 		{/if}
 		{#if !prominent && note}

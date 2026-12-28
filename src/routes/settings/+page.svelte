@@ -1,10 +1,10 @@
 <script lang="ts">
+	import { m } from '#lib/i18n/index.js';
 	// Every section is laid out the same way: its label (with its tools on the
 	// right), then rows with name, details and actions.
 	import { enhance } from '$app/forms';
 	import { timeAgo } from '#lib/dates.js';
 	import Icon from '#lib/Icon.svelte';
-	import { count } from '#lib/text.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -13,7 +13,6 @@
 	let copied = $state(false);
 	let localMcp = $derived(['localhost', '127.0.0.1', '[::1]'].includes(new URL(data.mcpUrl).hostname));
 
-	const articles = (n: number) => count(n, 'articolo', 'articoli');
 
 	// The feed's address without the scheme: enough to recognize it.
 	const address = (url: string) => url.replace(/^https?:\/\/(www\.)?/, '');
@@ -27,12 +26,12 @@
 </script>
 
 <svelte:head>
-	<title>Impostazioni · Metafeed</title>
+	<title>{m.settings.title} · Metafeed</title>
 </svelte:head>
 
 <section>
 	<div class="head">
-		<h2>Sorgenti</h2>
+		<h2>{m.settings.sources}</h2>
 		{#if data.sources.length > 0}
 			<form
 				method="POST"
@@ -45,7 +44,7 @@
 					};
 				})}
 			>
-				<button class={['icon-button', { spinning: refreshing }]} disabled={refreshing} title="Aggiorna tutte"
+				<button class={['icon-button', { spinning: refreshing }]} disabled={refreshing} title={m.settings.refreshAll}
 					><Icon name="refresh" /></button
 				>
 			</form>
@@ -56,12 +55,12 @@
 		<input
 			name="url"
 			type="url"
-			placeholder="Indirizzo del feed RSS o Atom"
+			placeholder={m.settings.feedPlaceholder}
 			value={form?.url ?? ''}
-			aria-label="Indirizzo del feed"
+			aria-label={m.settings.feedAddress}
 			required
 		/>
-		<button>Aggiungi</button>
+		<button>{m.settings.add}</button>
 	</form>
 	{#if form?.error}
 		<p class="error" role="alert">{form.error}</p>
@@ -72,26 +71,26 @@
 			{#each data.sources as source (source.id)}
 				<li class={{ disabled: !source.enabled }}>
 					<div class="info">
-						<a class="name" href="/?source={source.id}" title={address(source.url)}
+						<a class="name truncate" href="/?source={source.id}" title={address(source.url)}
 							>{source.title ?? address(source.url)}</a
 						>
 						<span class="details">
-							{articles(source.articles)} ·
+							{m.settings.articles(source.articles)} ·
 							{#if !source.enabled}
-								disattivata
+								{m.settings.paused}
 							{:else if source.last_fetched_at}
-								aggiornata {timeAgo(source.last_fetched_at)}
+								{m.settings.updated(timeAgo(source.last_fetched_at))}
 							{:else}
-								mai aggiornata
+								{m.settings.neverUpdated}
 							{/if}
 						</span>
 						{#if source.error && source.enabled}
-							<span class="error" title={source.error}>Ultimo aggiornamento non riuscito</span>
+							<span class="error" title={source.error}>{m.settings.lastFailed}</span>
 						{/if}
 					</div>
 					<form method="POST" action="?/toggle" {@attach enhance()}>
 						<input type="hidden" name="id" value={source.id} />
-						<button class="icon-button" title={source.enabled ? 'Disattiva' : 'Attiva'}
+						<button class="icon-button" title={source.enabled ? m.settings.pause : m.settings.resume}
 							><Icon name={source.enabled ? 'pause' : 'play'} /></button
 						>
 					</form>
@@ -99,17 +98,17 @@
 						method="POST"
 						action="?/delete"
 						{@attach enhance(({ cancel }) => {
-							if (!confirm('Eliminare il feed e tutti i suoi articoli?')) cancel();
+							if (!confirm(m.settings.confirmDelete)) cancel();
 						})}
 					>
 						<input type="hidden" name="id" value={source.id} />
-						<button class="icon-button danger" title="Elimina"><Icon name="trash" /></button>
+						<button class="icon-button danger" title={m.settings.delete}><Icon name="trash" /></button>
 					</form>
 				</li>
 			{/each}
 		</ul>
 	{:else}
-		<p class="hint">Nessun feed: aggiungine uno con il suo indirizzo.</p>
+		<p class="hint">{m.settings.noFeeds}</p>
 	{/if}
 </section>
 
@@ -117,36 +116,35 @@
 	<div class="head">
 		<h2>MCP</h2>
 	</div>
-	<p class="hint">Aggiungi questo indirizzo come server MCP nel tuo assistente.</p>
+	<p class="hint">{m.settings.mcpHint}</p>
 	<div class="add">
 		<code>{data.mcpUrl}</code>
-		<button onclick={copy}>{copied ? 'Copiato' : 'Copia'}</button>
+		<button onclick={copy}>{copied ? m.settings.copied : m.settings.copy}</button>
 	</div>
 	{#if localMcp}
-		<p class="hint local-address">Questo indirizzo è accessibile solo da questo dispositivo.</p>
+		<p class="hint local-address">{m.settings.localOnly}</p>
 	{/if}
 	{#if data.assistants.length}
 		<ul>
 			{#each data.assistants as assistant (assistant.id)}
 				<li>
 					<div class="info">
-						<span class="name">{assistant.name}</span>
+						<span class="name truncate">{assistant.name}</span>
 						<span class="details">
-							collegato {timeAgo(assistant.authorized_at)}{assistant.last_used_at
-								? ` · usato ${timeAgo(assistant.last_used_at)}`
+							{m.settings.connected(timeAgo(assistant.authorized_at))}{assistant.last_used_at
+								? ` · ${m.settings.used(timeAgo(assistant.last_used_at))}`
 								: ''}
 						</span>
 					</div>
 					<form
-						class="disconnect"
 						method="POST"
 						action="?/disconnect"
 						{@attach enhance(({ cancel }) => {
-							if (!confirm(`Scollegare ${assistant.name} da Metafeed?`)) cancel();
+							if (!confirm(m.settings.confirmDisconnect(assistant.name))) cancel();
 						})}
 					>
 						<input type="hidden" name="id" value={assistant.id} />
-						<button aria-label={`Scollega ${assistant.name}`}>Scollega</button>
+						<button aria-label={m.settings.disconnectName(assistant.name)}>{m.settings.disconnect}</button>
 					</form>
 				</li>
 			{/each}
@@ -155,45 +153,47 @@
 </section>
 
 <section>
-	<div class="head stats-head">
-		<div>
-			<h2>Statistiche</h2>
-			<p class="hint">Letture, archivio e consumi IA.</p>
-		</div>
-		<a class="ghost stats-link" href="/stats" aria-label="Apri statistiche">
-			<Icon name="chart" /> Apri
-		</a>
+	<div class="head">
+		<h2>{m.settings.statistics}</h2>
 	</div>
+	<p class="hint">{m.settings.statsHint}</p>
+	<a class="button" href="/stats"><Icon name="chart" size={18} /> {m.settings.openStats}</a>
 </section>
 
 <section>
 	<div class="head">
-		<h2>Account</h2>
+		<h2>{m.settings.account}</h2>
 	</div>
-	<div class="account-actions">
-		<form method="POST" action="/logout">
-			<button>Esci</button>
-		</form>
-	</div>
+	<form method="POST" action="/logout">
+		<button>{m.settings.logout}</button>
+	</form>
 </section>
 
 <style>
+	/* Sections one under the other, divided by a line. */
 	section {
 		margin-top: 0.75rem;
 	}
 
 	section + section {
 		margin-top: 1.5rem;
-		padding-top: 0.75rem;
+		padding-top: 1.5rem;
+		border-top: 1px solid var(--border);
 	}
 
-	/* Title on the left, tools on the right, the height of a button. */
+	/* Title on the left, tools on the right, the height of a button. An icon
+	   button at the end overhangs (--edge), so its glyph meets the right edge. */
 	.head {
 		display: flex;
 		justify-content: space-between;
 		align-items: center;
 		min-height: 2.25rem;
-		margin: 0 var(--edge) 0.5rem 0;
+		margin-bottom: 0.5rem;
+	}
+
+	.head > :global(:last-child.icon-button),
+	.head > form:last-child {
+		margin-right: var(--edge);
 	}
 
 	.head h2 {
@@ -209,29 +209,8 @@
 		font-size: 0.85rem;
 	}
 
-	.stats-head {
-		gap: 0.75rem;
-		margin-inline-end: 0;
-	}
-
-	.stats-head .hint {
-		margin: 0.15rem 0 0;
-	}
-
-	.stats-link {
-		flex-shrink: 0;
-		padding-inline: 0.75rem;
-		border: 1px solid var(--border);
-		color: var(--fg);
-	}
-
-	.stats-link:focus-visible {
-		outline: 2px solid var(--accent);
-		outline-offset: 2px;
-	}
-
 	.local-address {
-		margin: 0.4rem 0 0;
+		margin: 0.5rem 0 0;
 	}
 
 	/* A field (or the address to copy) and its button. */
@@ -263,19 +242,26 @@
 	}
 
 	ul {
-		margin: 0.75rem 0 0;
+		margin: 0.5rem 0 0;
 		padding: 0;
 		list-style: none;
 	}
 
-	/* Name and details on the left, actions on the right. */
+	/* Name and details on the left, actions on the right; a line only between
+	   rows. Icon actions overhang at the end, like in .head. */
 	li {
 		display: flex;
 		gap: 0.15rem;
 		align-items: center;
-		margin-right: var(--edge);
-		padding: 0.6rem 0;
+		padding: 0.65rem 0;
+	}
+
+	li + li {
 		border-top: 1px solid var(--border);
+	}
+
+	li > form:last-child:has(.icon-button) {
+		margin-right: var(--edge);
 	}
 
 	.info {
@@ -290,12 +276,9 @@
 	}
 
 	.name {
-		overflow: hidden;
 		color: var(--fg);
 		font-weight: 600;
 		text-decoration: none;
-		white-space: nowrap;
-		text-overflow: ellipsis;
 	}
 
 	.details {
@@ -303,19 +286,7 @@
 		font-size: 0.85rem;
 	}
 
-	.disconnect {
-		margin-inline-end: calc(-1 * var(--edge));
-	}
-
-	.account-actions {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 0.5rem;
-	}
-
 	.info .error {
 		margin: 0;
 	}
-
 </style>

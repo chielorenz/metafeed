@@ -127,7 +127,7 @@ export function listUrl(query: ListQuery, changes: Partial<ListQuery> = {}) {
 /**
  * The list as rows: each article in its own, except the ones moved out of the
  * list (archived) next to each other, which share one: archiving one after the
- * other keeps a single "N archiviati" row, so the next card does not move down.
+ * other keeps a single "N archived" row, so the next card does not move down.
  */
 export function listRows<T>(items: T[], isMoved: (item: T) => boolean) {
 	const rows: { start: number; items: T[]; moved: boolean }[] = [];

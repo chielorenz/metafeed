@@ -86,7 +86,7 @@ function run(command: string, args: string[], input: string, timeoutMs: number) 
 		let stderr = '';
 		const timer = setTimeout(() => {
 			child.kill('SIGKILL');
-			reject(new Error(`${command}: timeout dopo ${timeoutMs / 1000}s`));
+			reject(new Error(`${command}: timed out after ${timeoutMs / 1000}s`));
 		}, timeoutMs);
 
 		child.stdout.on('data', (chunk) => (stdout += chunk));
@@ -119,7 +119,7 @@ async function claude(prompt: string, options: CliOptions): Promise<Answer> {
 
 	const output = JSON.parse(await run('claude', args, prompt, options.timeoutMs ?? 120_000));
 	if (output.is_error || typeof output.result !== 'string') {
-		throw new Error(`claude: ${output.subtype ?? 'errore'} ${output.result ?? ''}`.trim());
+		throw new Error(`claude: ${output.subtype ?? 'error'} ${output.result ?? ''}`.trim());
 	}
 	return { text: output.result as string, usage: claudeUsage(output) };
 }
@@ -165,7 +165,7 @@ export function extractJson(text: string): unknown {
 	} catch {
 		const start = body.search(/[[{]/);
 		const end = Math.max(body.lastIndexOf('}'), body.lastIndexOf(']'));
-		if (start === -1 || end <= start) throw new Error('Nessun JSON nella risposta');
+		if (start === -1 || end <= start) throw new Error('No JSON in the answer');
 		return JSON.parse(body.slice(start, end + 1));
 	}
 }

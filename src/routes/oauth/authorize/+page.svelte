@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { m } from '#lib/i18n/index.js';
 	import BrandMark from '#lib/BrandMark.svelte';
 	import type { PageProps } from './$types';
 
@@ -6,26 +7,25 @@
 </script>
 
 <svelte:head>
-	<title>Collega un assistente · Metafeed</title>
+	<title>{m.oauth.title} · Metafeed</title>
 </svelte:head>
 
 <section class="consent">
 	{#if data.error || form?.error}
-		<h1>Collegamento non valido</h1>
+		<h1>{m.oauth.invalid}</h1>
 		<p class="error">{form?.error ?? data.error}</p>
-		<p class="muted">Riprova dall’assistente.</p>
+		<p class="muted">{m.oauth.retry}</p>
 	{:else}
 		<span class="badge"><BrandMark /></span>
-		<h1>Collegare <strong>{data.name}</strong> a Metafeed?</h1>
+		<h1>{m.oauth.connect} <strong>{data.name}</strong> {m.oauth.toMetafeed}</h1>
 		<p class="muted">
-			Potrà leggere i tuoi feed, gli articoli, i riassunti e i recap, chiedere nuovi riassunti e segnare gli
-			articoli come letti. Puoi scollegarlo quando vuoi dalle Impostazioni.
+			{m.oauth.explain}
 		</p>
-		<p class="host">Tornerai a <code>{data.host}</code></p>
+		<p class="host">{m.oauth.back} <code>{data.host}</code></p>
 		<form method="POST" class="buttons">
 			<input type="hidden" name="query" value={data.query} />
-			<button formaction="?/deny">Rifiuta</button>
-			<button class="primary" formaction="?/allow">Consenti</button>
+			<button formaction="?/deny">{m.oauth.deny}</button>
+			<button class="primary" formaction="?/allow">{m.oauth.allow}</button>
 		</form>
 	{/if}
 </section>
@@ -61,9 +61,6 @@
 
 	.host {
 		color: var(--muted);
-	}
-
-	.host {
 		font-size: 0.85rem;
 	}
 

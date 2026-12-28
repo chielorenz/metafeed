@@ -1,7 +1,9 @@
 <script lang="ts">
+	import { m } from '#lib/i18n/index.js';
 	// The bottom bar opens the shared listening queue.
 	import { fade, fly } from 'svelte/transition';
 	import { afterNavigate } from '$app/navigation';
+	import FoxLoader from './FoxLoader.svelte';
 	import Icon from './Icon.svelte';
 	import QueueRow from './QueueRow.svelte';
 	import { player } from './player.svelte.js';
@@ -29,8 +31,8 @@
 <svelte:window onkeydown={(event) => open && event.key === 'Escape' && (open = false)} />
 
 {#snippet trackInfo()}
-	<span class={['title', { waiting: !player.current }]}>{shown}</span>
-	{#if player.notice}<span class="sub">{player.notice}</span>{/if}
+	<span class={['title', 'truncate', { waiting: !player.current }]}>{shown}</span>
+	{#if player.notice}<span class="sub truncate">{player.notice}</span>{/if}
 {/snippet}
 
 {#if player.visible || !hydrated}
@@ -46,13 +48,13 @@
 			id="listening-queue"
 			class="sheet"
 			role="dialog"
-			aria-label="Coda di ascolto"
+			aria-label={m.player.queueLabel}
 			style:bottom="calc(var(--tabbar) + {height}px)"
 			transition:fly={{ y: 24, duration: 160 }}
 		>
 			<div class="head">
-				<h2 class="label">Coda{player.queue.length ? ` (${player.queue.length})` : ''}</h2>
-				<button class="icon-button" onclick={() => player.clear()} title="Ferma e svuota la coda di riproduzione"
+				<h2 class="label">{m.player.queue}{player.queue.length ? ` (${player.queue.length})` : ''}</h2>
+				<button class="icon-button" onclick={() => player.clear()} title={m.player.clear}
 					><Icon name="trash" size={18} /></button
 				>
 			</div>
@@ -63,14 +65,15 @@
 			</ol>
 		</div>
 	{/if}
-	<div class={['bar', { prerendered: !hydrated }]} role="region" aria-label="Lettore" bind:offsetHeight={height}>
+	<div class={['bar', { prerendered: !hydrated }]} role="region" aria-label={m.player.player} bind:offsetHeight={height}>
 		<div class="bar-content">
+			{#if player.status === 'loading'}<FoxLoader size="2.25rem" />{/if}
 			{#if player.current}
-				<a class="info" href={player.current.href} title="Apri la pagina del brano" onclick={() => (open = false)}>
+				<a class="info" href={player.current.href} title={m.player.openTrack} onclick={() => (open = false)}>
 					{@render trackInfo()}
 				</a>
 			{:else}
-				<button class="info" onclick={() => (open = !open)} aria-expanded={open} title={open ? 'Chiudi la coda' : 'Mostra la coda'}>
+				<button class="info" onclick={() => (open = !open)} aria-expanded={open} title={open ? m.player.closeQueue : m.player.openQueue}>
 					{@render trackInfo()}
 				</button>
 			{/if}
@@ -79,8 +82,8 @@
 				onclick={() => (open = !open)}
 				aria-expanded={open}
 				aria-controls={open ? 'listening-queue' : undefined}
-				title={open ? 'Chiudi la coda' : 'Mostra la coda'}
-				aria-label={open ? 'Chiudi la coda' : 'Mostra la coda'}
+				title={open ? m.player.closeQueue : m.player.openQueue}
+				aria-label={open ? m.player.closeQueue : m.player.openQueue}
 			><Icon name={open ? 'down' : 'up'} size={16} /></button
 			>
 			<div class="controls">
@@ -88,16 +91,16 @@
 					class="icon-button"
 					onclick={() => player.previous()}
 					disabled={!player.current}
-					title={player.history.length ? 'Precedente' : "Dall'inizio"}><Icon name="previous" size={18} /></button
+					title={player.history.length ? m.player.previous : m.player.fromStart}><Icon name="previous" size={18} /></button
 				>
 				<button
 					class="icon-button primary"
 					onclick={() => player.toggle()}
 					disabled={player.status === 'loading'}
-					title={player.status === 'playing' ? 'Pausa' : 'Ascolta'}
+					title={player.status === 'playing' ? m.player.pause : m.player.listen}
 					><Icon name={player.status === 'playing' ? 'pause' : 'play'} size={18} /></button
 				>
-				<button class="icon-button" onclick={() => player.next()} disabled={!player.queue.length} title="Successivo"
+				<button class="icon-button" onclick={() => player.next()} disabled={!player.queue.length} title={m.player.next}
 					><Icon name="next" size={18} /></button
 				>
 			</div>
@@ -133,14 +136,17 @@
 		padding: 0.45rem var(--content-inset);
 	}
 
-	/* Keep the title and playback status centered vertically beside the controls. */
+	/* Keep the title and playback status centered vertically beside the controls.
+	   Both lines fit in the height of the buttons (2 × 1.2 lines of ~0.85rem), so
+	   the bar keeps its height when the status appears (loading, errors). */
 	.info {
 		display: grid;
 		align-content: center;
 		flex: 1;
 		min-width: 0;
-		min-height: 2.25rem;
-		padding: 0.2rem 0;
+		height: 2.25rem;
+		padding: 0;
+		line-height: 1.2;
 		border: none;
 		border-radius: 0;
 		background: none;
@@ -154,13 +160,6 @@
 	a.info:hover .title,
 	a.info:focus-visible .title {
 		text-decoration: underline;
-	}
-
-	.info .title,
-	.info .sub {
-		overflow: hidden;
-		white-space: nowrap;
-		text-overflow: ellipsis;
 	}
 
 	.info .title {

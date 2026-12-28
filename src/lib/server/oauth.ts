@@ -3,6 +3,7 @@
 // refresh tokens rotated on use. Tokens are opaque; only their hashes are stored.
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { getDb } from './db.js';
+import { m } from '#lib/i18n/index.js';
 
 export const SCOPE = 'metafeed';
 const CODE_TTL = 5 * 60_000;
@@ -79,7 +80,7 @@ export function registerClient(metadata: Record<string, unknown>) {
 	const name =
 		typeof metadata.client_name === 'string' && metadata.client_name.trim()
 			? metadata.client_name.trim().slice(0, 100)
-			: 'Assistente';
+			: m.oauth.assistant;
 
 	const db = getDb();
 	// Registrations never authorized are dropped after a day, and capped.
@@ -154,15 +155,15 @@ function checkResource(resource: string | null, origin: string) {
 // sent to the redirect URI (it may not be trustworthy).
 export function parseAuthorization(params: URLSearchParams, origin: string): AuthorizationRequest {
 	const client = getClient(params.get('client_id'));
-	if (!client) throw new OAuthError('invalid_client', 'Assistente sconosciuto: ricollegalo dall’assistente.');
+	if (!client) throw new OAuthError('invalid_client', m.oauth.unknownClient);
 	const redirectUri = params.get('redirect_uri') ?? (client.redirect_uris.length === 1 ? client.redirect_uris[0] : '');
 	if (!client.redirect_uris.includes(redirectUri)) {
-		throw new OAuthError('invalid_request', 'Indirizzo di ritorno non registrato.');
+		throw new OAuthError('invalid_request', m.oauth.badRedirect);
 	}
-	if (params.get('response_type') !== 'code') throw new OAuthError('unsupported_response_type', 'Richiesta non supportata.');
+	if (params.get('response_type') !== 'code') throw new OAuthError('unsupported_response_type', m.oauth.unsupported);
 	const challenge = params.get('code_challenge');
 	if (!challenge || params.get('code_challenge_method') !== 'S256') {
-		throw new OAuthError('invalid_request', 'Manca PKCE (S256).');
+		throw new OAuthError('invalid_request', m.oauth.noPkce);
 	}
 	checkResource(params.get('resource'), origin);
 	return { client, redirectUri, state: params.get('state'), challenge };

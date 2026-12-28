@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { m } from '#lib/i18n/index.js';
 	// A row of the listening queue: drag ⠿ to move it (or ↑ ↓ on the keyboard),
 	// tap the title to play it now, ✕ to remove it (swipe left is a shortcut).
 	import { onDestroy, tick } from 'svelte';
@@ -86,7 +87,7 @@
 
 <li class={{ dragging: drag, current }} aria-current={current ? 'true' : undefined}>
 	{#if !current && swipe.dx}
-		<div class={['behind', { armed: swipe.armed }]}>Togli</div>
+		<div class={['behind', { armed: swipe.armed }]}>{m.player.remove}</div>
 	{/if}
 	<div
 		class={['content', { swiping: swipe.dragging, leaving: swipe.leaving }]}
@@ -100,16 +101,16 @@
 	>
 		{#if current}
 			<span class="icon-button playing on" aria-hidden="true"><Icon name="play" /></span>
-			<a class="title" href={track.href} bind:this={articleLink} title="Apri la pagina del brano">{track.title}</a>
+			<a class="title truncate" href={track.href} bind:this={articleLink} title={m.player.openTrack}>{track.title}</a>
 		{:else}
 			<button
 				class="icon-button grip"
-				title="Trascina per spostare (o ↑ ↓)"
+				title={m.player.drag}
 				{onkeydown}
 				onpointerdown={grab}><Icon name="grip" /></button
 			>
-			<button class="title" onclick={play} title="Ascolta ora">{track.title}</button>
-			<button class="icon-button" onclick={remove} title="Togli dalla coda"
+			<button class="title truncate" onclick={play} title={m.player.playNow}>{track.title}</button>
+			<button class="icon-button" onclick={remove} title={m.player.dequeue}
 				><Icon name="close" /></button
 			>
 		{/if}
@@ -174,7 +175,6 @@
 	}
 
 	.title {
-		overflow: hidden;
 		flex: 1;
 		min-width: 0;
 		padding: 0.45rem 0;
@@ -186,8 +186,6 @@
 		font-weight: 400;
 		text-align: left;
 		text-decoration: none;
-		white-space: nowrap;
-		text-overflow: ellipsis;
 	}
 
 	.current .title {

@@ -60,7 +60,8 @@ a {
 input,
 textarea,
 select,
-button {
+button,
+.button {
 	font: inherit;
 	padding: 0.5rem 0.85rem;
 	border: 1px solid var(--border);
@@ -78,17 +79,28 @@ select {
 		no-repeat right 0.75rem center;
 }
 
-button {
+button,
+.button {
 	cursor: pointer;
 	font-size: 0.9rem;
 	font-weight: 500;
+}
+
+/* A link that looks like a button. */
+.button {
+	display: inline-flex;
+	gap: 0.4rem;
+	align-items: center;
+	color: var(--fg);
+	text-decoration: none;
 }
 
 /* One height for controls side by side (field and button, buttons in a row):
    the same as the icon buttons. */
 input:not([type='hidden'], [type='checkbox'], [type='radio']),
 select,
-button {
+button,
+.button {
 	min-height: 2.25rem;
 	padding-block: 0.3rem;
 }
@@ -98,7 +110,13 @@ button:disabled {
 	opacity: 0.5;
 }
 
-/* Filled accent button, e.g. "Leggi l'originale". */
+/* One focus ring for everything reachable by keyboard. */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
+
+/* Filled accent button, e.g. "Log in". */
 .primary {
 	display: flex;
 	justify-content: center;
@@ -165,11 +183,6 @@ button:disabled {
 	--icon-hover-background: color-mix(in srgb, var(--danger) 15%, transparent);
 }
 
-.icon-button:focus-visible {
-	outline: 2px solid var(--accent);
-	outline-offset: 2px;
-}
-
 @media (hover: hover) {
 	.icon-button:hover:not(:disabled) {
 		background: var(--icon-hover-background, color-mix(in srgb, var(--accent) 15%, transparent));
@@ -184,7 +197,7 @@ button.small {
 	font-size: 0.85rem;
 }
 
-/* Page heading: the sections (Feed, Recap, Impostazioni) and /voice. */
+/* Page heading (Statistics). */
 .page-title {
 	margin: 1.25rem 0 0.75rem;
 	font-size: 1.6rem;
@@ -196,11 +209,18 @@ button.small {
 	color: var(--muted);
 }
 
+/* Text kept on one line, cut with "…". */
+.truncate {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
 .error {
 	color: var(--danger);
 }
 
-/* A button that reads as a link, inside a sentence: "· Annulla". */
+/* A button that reads as a link, inside a sentence: "· Undo". */
 button.link {
 	min-height: 0;
 	padding: 0;

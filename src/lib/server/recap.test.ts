@@ -85,7 +85,7 @@ test('with nothing to read, no LLM call', async () => {
 	requestRecap();
 	await runJobs();
 	expect(llm.prompt).toBe('');
-	expect(getRecap()).toMatchObject({ status: 'done', text: 'Niente da leggere: sei in pari.', picks: [] });
+	expect(getRecap()).toMatchObject({ status: 'done', text: 'Nothing to read: you are all caught up.', picks: [] });
 });
 
 test('asking for it keeps the current text while it is prepared', () => {

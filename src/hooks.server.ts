@@ -1,6 +1,7 @@
 import { redirect } from '@sveltejs/kit';
 import type { Handle } from '@sveltejs/kit/hooks';
 import { building } from '$app/env';
+import { lang } from '#lib/i18n/index.js';
 import { hasSession } from '#lib/server/auth.js';
 import { getDb } from '#lib/server/db.js';
 import { startWorker } from '#lib/server/jobs.js';
@@ -32,7 +33,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 		// Come back here after logging in (e.g. an assistant's authorization page).
 		redirect(303, loginUrl(url));
 	}
-	const response = await resolve(event);
+	const response = await resolve(event, { transformPageChunk: ({ html }) => html.replace('%lang%', lang) });
 	try {
 		for (const [name, value] of Object.entries(SECURITY_HEADERS)) response.headers.set(name, value);
 	} catch {

@@ -3,7 +3,7 @@ import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { error } from '@sveltejs/kit';
-import { VOICE_FILES, voiceDir } from '#lib/server/voice.js';
+import { voiceDir, voiceFiles } from '#lib/server/voice.js';
 import type { RequestHandler } from './$types';
 
 const TYPES: Record<string, string> = {
@@ -14,13 +14,14 @@ const TYPES: Record<string, string> = {
 
 // Model files for the in-browser voice (behind login, like every page).
 export const GET: RequestHandler = async ({ params, request }) => {
-	if (!Object.hasOwn(VOICE_FILES, params.file)) error(404);
+	if (!(await voiceFiles()).includes(params.file)) error(404, 'Voice model not downloaded');
 	const path = join(voiceDir(), params.file);
-	const info = await stat(path).catch(() => error(503, 'Modello vocale non ancora scaricato'));
+	const info = await stat(path).catch(() => error(404, 'Voice model not downloaded'));
 	const etag = `"${info.size.toString(36)}-${info.mtimeMs.toString(36)}"`;
+	// The URL carries the model's version (see voiceSettings): a file never changes under it.
 	const headers = {
 		etag,
-		'cache-control': 'private, no-cache',
+		'cache-control': 'private, max-age=31536000, immutable',
 		'content-type': TYPES[params.file.split('.').pop()!]
 	};
 	if (request.headers.get('if-none-match') === etag) return new Response(null, { status: 304, headers });

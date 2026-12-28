@@ -1,9 +1,11 @@
 <script lang="ts">
+	import { m } from '#lib/i18n/index.js';
 	import { enhance } from '$app/forms';
 	import { refreshAll } from '$app/navigation';
 	import { articleHref, listUrl } from '#lib/articles.js';
 	import ArticleLinks from '#lib/ArticleLinks.svelte';
 	import { timeAgo } from '#lib/dates.js';
+	import FoxLoader from '#lib/FoxLoader.svelte';
 	import Icon from '#lib/Icon.svelte';
 	import { pollWhileVisible } from '#lib/poll.js';
 	import Speak from '#lib/Speak.svelte';
@@ -17,7 +19,7 @@
 	let brokenImage = $state<string | null>(null);
 	let waiting = $derived(article.summary_status === 'pending');
 	let summaryFailed = $derived(article.summary_status === 'failed');
-	let archiveLabel = $derived(article.status === 'done' ? 'Rimetti in lista' : 'Archivia');
+	let archiveLabel = $derived(article.status === 'done' ? m.card.unarchive : m.card.archive);
 	let sourceUrl = $derived(listUrl({ status: article.status, q: null, source: article.source_id }));
 
 	// While the LLM works, reload the page data every few seconds.
@@ -34,7 +36,7 @@
 	<header class="article-header">
 		<div class="intro">
 			<p class="meta">
-				<a href={sourceUrl} title="Solo questa fonte">{article.source}</a>
+				<a href={sourceUrl} title={m.card.onlySource}>{article.source}</a>
 				<span aria-hidden="true">·</span>
 				<time datetime={article.published_at}>{timeAgo(article.published_at)}</time>
 			</p>
@@ -69,15 +71,15 @@
 			</form>
 			{#if !summary}
 				{#if waiting}
-					<span class="ghost on" role="status">
-						<Icon name="sparkle" />
-						Riassunto in corso…
+					<span class="ghost on writing" role="status">
+						<FoxLoader size="2.5rem"><Icon name="sparkle" /></FoxLoader>
+						{m.article.inProgress}
 					</span>
 				{:else}
 					<form method="POST" action="?/summarize" {@attach enhance()}>
 						<button class="ghost">
 							<Icon name="sparkle" />
-							{summaryFailed ? 'Riprova' : 'Riassumi'}
+							{summaryFailed ? m.article.retry : m.card.summarize}
 						</button>
 					</form>
 				{/if}
@@ -91,9 +93,9 @@
 	{#if summary}
 		<section class="summary" aria-labelledby="summary-title">
 			<div class="summary-heading">
-				<h2 id="summary-title">Riassunto</h2>
+				<h2 id="summary-title">{m.article.summary}</h2>
 				<form method="POST" action="?/resummarize" {@attach enhance()}>
-					<button class="ghost"><Icon name="refresh" size={16} /> Rifai il riassunto</button>
+					<button class="ghost"><Icon name="refresh" size={16} /> {m.article.redo}</button>
 				</form>
 			</div>
 			<Speak text={summarySpeech(summary)} title={article.title} key={articleHref(article.id)} prominent />
@@ -103,7 +105,7 @@
 				{/if}
 				<p>{summary.tldr}</p>
 				{#if summary.points.length}
-					<h3>Concetti chiave</h3>
+					<h3>{m.article.keyIdeas}</h3>
 					<ul>
 						{#each summary.points as point, i (i)}
 							<li>{point}</li>
@@ -111,13 +113,13 @@
 					</ul>
 				{/if}
 				{#if summary.moral}
-					<h3>In sintesi</h3>
+					<h3>{m.article.takeaway}</h3>
 					<p>{summary.moral}</p>
 				{/if}
 			</div>
 		</section>
 	{:else if summaryFailed}
-		<p class="summary-error error" role="alert">{data.summaryError || 'Riassunto non riuscito'}</p>
+		<p class="summary-error error" role="alert">{data.summaryError || m.article.failed}</p>
 	{/if}
 </article>
 

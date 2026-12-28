@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { m } from '#lib/i18n/index.js';
 	import '../app.css';
 	import { page } from '$app/state';
 	import BrandMark from '#lib/BrandMark.svelte';
@@ -13,10 +14,10 @@
 	let playerHeight = $state(0);
 
 	// Sections: in the header on desktop, in a bottom tab bar on mobile.
-	// "In arrivo" and "Archiviati" are tabs inside the feed.
+	// "Inbox" and "Archived" are tabs inside the feed.
 	const sections = [
-		{ href: '/', label: 'Feed', icon: 'feed' },
-		{ href: '/recap', label: 'Recap', icon: 'recap' }
+		{ href: '/', label: m.nav.feed, icon: 'feed' },
+		{ href: '/recap', label: m.nav.recap, icon: 'recap' }
 	] as const;
 
 	function isCurrent(href: string) {
@@ -54,25 +55,25 @@
 		<div class="tools">
 			<!-- The shortcuts are the list's, and only for a keyboard. -->
 			{#if page.url.pathname === '/'}
-				<button class="icon-button help" onclick={() => (help.open = true)} title="Scorciatoie (?)">?</button>
+				<button class="icon-button help" onclick={() => (help.open = true)} title={m.nav.shortcuts}>?</button>
 			{/if}
 			<button
 				class="icon-button theme-toggle"
 				role="switch"
-				aria-label="Tema scuro"
+				aria-label={m.nav.darkTheme}
 				aria-checked={theme.dark}
-				title={theme.dark ? 'Passa al tema chiaro' : 'Passa al tema scuro'}
+				title={theme.dark ? m.nav.toLight : m.nav.toDark}
 				onclick={() => theme.toggle()}
 			>
-				<!-- Tutte e due nel markup: il CSS mostra quella giusta già al primo paint, prima dell'idratazione. -->
+				<!-- Both in the markup: CSS shows the right one from the first paint, before hydration. -->
 				<span class="when-light"><Icon name="sun" /></span>
 				<span class="when-dark"><Icon name="moon" /></span>
 			</button>
 			<a
 				class="icon-button"
 				href="/settings"
-				aria-label="Impostazioni"
-				title="Impostazioni"
+				aria-label={m.nav.settings}
+				title={m.nav.settings}
 				aria-current={current('/settings')}
 			><Icon name="settings" /></a>
 		</div>
@@ -83,7 +84,7 @@
 	</main>
 	<PlayerBar bind:height={playerHeight} />
 	<!-- Mobile: the sections at the bottom, within reach of the thumb. -->
-	<nav class="tabbar" aria-label="Sezioni">
+	<nav class="tabbar" aria-label={m.nav.sections}>
 		{#each sections as section (section.href)}
 			<a href={section.href} aria-current={current(section.href)}>
 				<Icon name={section.icon} size={18} />
@@ -136,7 +137,7 @@
 	}
 
 	.logo {
-		/* Il testo delle sezioni scala con questo (circa 1,5 volte la dimensione del font). */
+		/* The section names are sized to match it (about 1.5 times their font size). */
 		--brand-mark-size: 2rem;
 		display: grid;
 		flex-shrink: 0;
@@ -149,7 +150,7 @@
 		min-width: 0;
 	}
 
-	/* Centrate sulle maiuscole, non sull'intera line box: così stanno in asse con la volpe. */
+	/* Centered on the capitals, not the whole line box: in line with the fox. */
 	.sections h1,
 	.sections a {
 		text-box: trim-both cap alphabetic;
@@ -236,9 +237,8 @@
 		.sections a,
 		.sections h1 {
 			display: block;
-			/* Più voci in fila: più piccole del titolo singolo su mobile. */
+			/* Several in a row: smaller than the single title on mobile. */
 			font-size: 1.05rem;
-			font-weight: 700;
 			letter-spacing: -0.02em;
 		}
 

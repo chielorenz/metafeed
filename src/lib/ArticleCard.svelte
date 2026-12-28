@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { m } from '#lib/i18n/index.js';
 	import ArticleLinks from './ArticleLinks.svelte';
 	import { articleHref, listUrl, originalUrl, type ArticleItem, type ListQuery } from './articles.js';
 	import { timeAgo } from './dates.js';
@@ -33,9 +34,9 @@
 
 	// The ✦ button shows the summary's state; once asked, it opens its page.
 	const summaryTitle = {
-		pending: 'Riassunto in corso…',
-		done: 'Leggi il riassunto',
-		failed: 'Riassunto non riuscito'
+		pending: m.card.summaryPending,
+		done: m.card.summaryDone,
+		failed: m.card.summaryFailed
 	};
 
 	// The summary page, which is also the summary's key in the player.
@@ -47,6 +48,11 @@
 
 	// Listening to the summary is reading the article.
 	const track = () => summaryTrack(article, onread);
+	// Read means opening the original or the discussion (onread), or the
+	// article's page with its summary there: without one, opening it is not.
+	const openPage = () => {
+		if (article.summary_status === 'done') onread();
+	};
 
 	function listen() {
 		if (mine) return player.toggle();
@@ -75,7 +81,7 @@
 	// The image URL that failed to load (the component may show another article later).
 	let brokenImage = $state<string | null>(null);
 
-	// Left archives: the card slides out, then becomes its "Annulla" row in
+	// Left archives: the card slides out, then becomes its "Undo" row in
 	// place. Right asks for the summary, and the card slides back.
 	const swipe = new Swipe({ threshold: 90, left: () => onarchive(), right: () => onsummary(), exits: 'left' });
 </script>
@@ -86,11 +92,11 @@
 		     strength once releasing would trigger it. -->
 		<div class={['behind', swipe.dx < 0 ? 'to-left' : 'to-right', { armed: swipe.armed }]}>
 			{#if swipe.dx < 0}
-				<span>{article.status === 'done' ? 'Rimetti in lista' : 'Archivia'}</span>
+				<span>{article.status === 'done' ? m.card.unarchive : m.card.archive}</span>
 				<Icon name="archive" size={20} />
 			{:else}
 				<Icon name="sparkle" size={20} />
-				<span>{article.summary_status ? 'Riassunto già chiesto' : 'Riassumi'}</span>
+				<span>{article.summary_status ? m.card.summaryRequested : m.card.summarize}</span>
 			{/if}
 		</div>
 	{/if}
@@ -112,23 +118,23 @@
 			<div class="text">
 				<div class="meta">
 					<a
-						class="source"
+						class="source truncate"
 						href={listUrl(query, { source: article.source_id })}
 						draggable="false"
-						title="Solo questa fonte">{article.source}</a
+						title={m.card.onlySource}>{article.source}</a
 					>
 					<span class="time">· <time datetime={article.published_at}>{timeAgo(article.published_at)}</time></span>
 					{#if article.summary_status === 'done'}
 						<button
 							class={['icon-button', { on: mine }]}
-							title={mine && player.status === 'playing' ? 'Pausa' : 'Ascolta il riassunto'}
+							title={mine && player.status === 'playing' ? m.card.pause : m.card.listenSummary}
 							onclick={listen}
 							><Icon name={mine && player.status === 'playing' ? 'pause' : 'play'} /></button
 						>
 						{#if !player.isCurrent(href)}
 							<button
 								class={['icon-button', { on: queued }]}
-								title={queued ? 'Togli dalla coda' : 'Ascolta dopo (aggiungi alla coda)'}
+								title={queued ? m.card.dequeue : m.card.listenLater}
 								onclick={toggleQueue}><Icon name={queued ? 'queued' : 'queue'} /></button
 							>
 						{/if}
@@ -146,7 +152,7 @@
 						onclick={onread}>{article.title}</a
 					>
 				{:else}
-					<a class="title" {href} draggable="false" onclick={onread}>{article.title}</a>
+					<a class="title" {href} draggable="false" onclick={openPage}>{article.title}</a>
 				{/if}
 				{#if reason}
 					<p class="pick-reason">{reason}</p>
@@ -156,7 +162,7 @@
 						<button
 							class={['excerpt', 'more', { expanded }]}
 							aria-expanded={expanded}
-							title={expanded ? 'Mostra meno' : 'Mostra tutto'}
+							title={expanded ? m.card.showLess : m.card.showAll}
 							onclick={() => (expanded = !expanded)}
 							{@attach measure}>{article.excerpt}</button
 						>
@@ -185,7 +191,7 @@
 			<span class="actions">
 				<button
 					class="icon-button"
-					title={`${article.status === 'done' ? 'Rimetti in lista' : 'Archivia'}${shortcuts ? ' (e)' : ''}`}
+					title={`${article.status === 'done' ? m.card.unarchive : m.card.archive}${shortcuts ? ' (e)' : ''}`}
 					aria-pressed={article.status === 'done'}
 					onclick={onarchive}><Icon name="archive" /></button
 				>
@@ -198,10 +204,11 @@
 						{href}
 						title={summaryTitle[article.summary_status]}
 						draggable="false"
-						onclick={onread}><Icon name="sparkle" /></a
+						onclick={openPage}
+						><Icon name="sparkle" /></a
 					>
 				{:else}
-					<button class="icon-button" title={shortcuts ? 'Riassumi (s)' : 'Riassumi'} onclick={onsummary}
+					<button class="icon-button" title={shortcuts ? `${m.card.summarize} (s)` : m.card.summarize} onclick={onsummary}
 						><Icon name="sparkle" /></button
 					>
 				{/if}
@@ -209,8 +216,8 @@
 			<span class="actions read">
 				<ArticleLinks {article} {onread} shortcut={shortcuts} />
 				<!-- The article's page in Metafeed (summary, listening), the one whose
-				     link "Condividi" copies. -->
-				<a class="icon-button" {href} title="Apri in Metafeed" draggable="false" onclick={onread}
+				     link "Share" copies. -->
+				<a class="icon-button" {href} title={m.card.openInApp} draggable="false" onclick={openPage}
 					><Icon name="book" /></a
 				>
 				<ShareButton id={article.id} />
@@ -309,6 +316,13 @@
 		font-size: 0.8rem;
 	}
 
+	/* Listen and queue, next to the source: icons sized to its small text, the
+	   button (what a finger hits) as large as the others. */
+	.meta .icon-button > :global(svg) {
+		inline-size: 1rem;
+		block-size: 1rem;
+	}
+
 	/* The actions on the right. */
 	.foot {
 		display: flex;
@@ -329,12 +343,9 @@
 	}
 
 	.source {
-		overflow: hidden;
 		color: var(--fg);
 		text-decoration: none;
 		font-weight: 600;
-		white-space: nowrap;
-		text-overflow: ellipsis;
 	}
 
 	.time {
@@ -360,7 +371,7 @@
 		animation: spin 0.9s linear infinite;
 	}
 
-	/* Still: the ring alone says "in corso". */
+	/* Still: the ring alone says "in progress". */
 	@media (prefers-reduced-motion: reduce) {
 		.ai.pending::after {
 			animation: none;
@@ -390,7 +401,7 @@
 	}
 
 	/* Dim the article content while keeping its controls legible. */
-	.read :is(.source, .time, .title, .excerpt, .pick-reason, img) {
+	.read :is(.source, .time, .meta .icon-button, .title, .excerpt, .pick-reason, img) {
 		opacity: 0.5;
 	}
 
