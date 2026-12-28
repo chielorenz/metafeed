@@ -6,19 +6,19 @@
 	// summary uses its page (as on the card), so it is the same track everywhere.
 	import { page } from '$app/state';
 	import Icon from './Icon.svelte';
-	import { player, textTrack } from './player.svelte.js';
+	import { player } from './player.svelte.js';
+	import { textTrack } from './player-track.js';
 
 	let {
 		text,
 		title,
 		key = text,
-		compact = false
+		prominent = false
 	}: {
 		text: string;
 		title: string;
 		key?: string;
-		// Icons only (e.g. in a toolbar); the player bar shows loading and errors.
-		compact?: boolean;
+		prominent?: boolean;
 	} = $props();
 
 	const track = () => textTrack({ key, title, href: page.url.pathname, text });
@@ -32,48 +32,33 @@
 		else void player.start(track());
 	}
 
-	let note = $derived(
-		!current ? '' : player.status === 'error' ? `Lettura non riuscita: ${player.error}` : player.loadingLabel
-	);
+	let note = $derived(current ? player.notice : '');
 </script>
 
 {#if text.trim()}
-	{#if compact}
+	<div class={['speak', { prominent }]}>
 		<button
-			class={['icon-button', { on: current && player.active }]}
+			class={[prominent ? 'primary' : 'ghost', { on: current && player.active }]}
 			onclick={listen}
 			disabled={current && player.status === 'loading'}
-			title={playing ? 'Pausa' : current && player.status === 'paused' ? 'Riprendi' : 'Ascolta'}
-			><Icon name={playing ? 'pause' : 'play'} size={16} /></button
+			><Icon name={playing ? 'pause' : 'play'} size={prominent ? 16 : 14} />
+			{playing ? (prominent ? 'Pausa' : 'In ascolto') : current && player.status === 'paused' ? 'Riprendi' : 'Ascolta'}</button
 		>
-		<!-- Kept in place while playing (disabled), so the icons do not shift. -->
-		<button
-			class={['icon-button', { on: queued }]}
-			onclick={() => (queued ? player.dequeue(key) : player.enqueue(track()))}
-			disabled={current}
-			title={queued ? 'Togli dalla coda' : 'Ascolta dopo (aggiungi alla coda)'}
-			><Icon name={queued ? 'queued' : 'queue'} size={18} /></button
-		>
-	{:else}
-		<div class="speak">
+		{#if prominent || !current}
 			<button
-				class={['ghost', { on: current && player.active }]}
-				onclick={listen}
-				disabled={current && player.status === 'loading'}
-				><Icon name={playing ? 'pause' : 'play'} size={14} />
-				{playing ? 'In ascolto' : current && player.status === 'paused' ? 'Riprendi' : 'Ascolta'}</button
+				class={['ghost', { on: queued }]}
+				onclick={() => (queued ? player.dequeue(key) : player.enqueue(track()))}
+				disabled={current}
+				aria-pressed={prominent ? queued : undefined}
+				title={queued ? 'Togli dalla coda' : 'Ascolta dopo'}
+				><Icon name={queued ? 'queued' : 'queue'} size={16} />
+				{prominent && !queued ? 'Aggiungi alla coda' : 'In coda'}</button
 			>
-			{#if !current}
-				<button
-					class={['ghost', { on: queued }]}
-					onclick={() => (queued ? player.dequeue(key) : player.enqueue(track()))}
-					title={queued ? 'Togli dalla coda' : 'Ascolta dopo'}
-					><Icon name={queued ? 'queued' : 'queue'} size={16} /> In coda</button
-				>
-			{/if}
-			{#if note}<span class={['note', { error: player.status === 'error' }]}>{note}</span>{/if}
-		</div>
-	{/if}
+		{/if}
+		{#if !prominent && note}
+			<span class={['note', { error: player.status === 'error' }]}>{note}</span>
+		{/if}
+	</div>
 {/if}
 
 <style>
@@ -84,6 +69,20 @@
 		margin-left: var(--edge);
 		align-items: center;
 		min-height: 2rem;
+	}
+
+	.speak.prominent {
+		flex-wrap: wrap;
+		gap: 0.4rem;
+		margin-left: 0;
+	}
+
+	.prominent button {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.4rem;
+		min-height: 2.75rem;
+		padding: 0.45rem 0.75rem;
 	}
 
 	.note {

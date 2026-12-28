@@ -4,7 +4,9 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 // "loading" and only the queue logic runs.
 vi.mock('./voice.js', () => ({ loadVoice: () => new Promise(() => {}) }));
 
-const { player, restoreTracks, saveTracks, summaryTrack, textTrack } = await import('./player.svelte.js');
+const { player } = await import('./player.svelte.js');
+const { restorePlaylist, restoreTracks, savePlaylist, saveTracks, summaryTrack, textTrack } =
+	await import('./player-track.js');
 type Track = Parameters<typeof player.enqueue>[0];
 
 const track = (key: string): Track => ({ key, title: key, href: `/articles/${key}`, text: async () => key });
@@ -56,6 +58,23 @@ test('playing one now keeps the queue and takes it out of it', () => {
 	expect(keys(player.history)).toEqual(['a']);
 });
 
+test('playing a queued track marks its original row and preserves the pending order', () => {
+	player.enqueueAll(['a', 'b', 'c', 'd'].map(track));
+	void player.start(track('c'));
+	expect(player.current?.key).toBe('c');
+	expect(keys(player.queueRows)).toEqual(['a', 'b', 'c', 'd']);
+
+	player.dequeue('a');
+	expect(keys(player.queueRows)).toEqual(['b', 'c', 'd']);
+	player.move(2, 1);
+	expect(keys(player.queueRows)).toEqual(['b', 'd', 'c']);
+	expect(keys(player.queue)).toEqual(['b', 'd']);
+
+	player.next();
+	expect(player.current?.key).toBe('b');
+	expect(keys(player.queueRows)).toEqual(['b', 'd']);
+});
+
 test('the queue can be reordered and edited', () => {
 	['a', 'b', 'c'].forEach((k) => player.enqueue(track(k)));
 	player.move(2, 0);
@@ -65,6 +84,23 @@ test('the queue can be reordered and edited', () => {
 	expect(keys(player.queue)).toEqual(['c', 'a', 'b']);
 	player.dequeue('a');
 	expect(keys(player.queue)).toEqual(['c', 'b']);
+});
+
+test('adding summaries in bulk appends them in order and keeps playback and the existing queue', () => {
+	void player.start(track('a'));
+	player.enqueue(track('recap'));
+	const summaries = ['b', 'a', 'c', 'b', 'd'].map(track);
+	expect(player.enqueueAll(summaries)).toBe(3);
+	expect(player.current?.key).toBe('a');
+	expect(keys(player.queue)).toEqual(['recap', 'b', 'c', 'd']);
+	expect(player.enqueueAll(summaries)).toBe(0);
+	expect(keys(player.queue)).toEqual(['recap', 'b', 'c', 'd']);
+});
+
+test('previously stored feed playlist tracks can still be restored', () => {
+	const summary = summaryTrack({ id: 8, title: 'Otto' });
+	const saved = { ...saveTracks([summary])[0], fromFeed: true };
+	expect(restoreTracks([saved])[0]).toMatchObject({ key: summary.key, title: summary.title });
 });
 
 test('after the last one the player stops; clear empties everything', () => {
@@ -123,6 +159,28 @@ describe('a summary track', () => {
 		player.enqueue(summaryTrack({ id: 7, title: 'Sette' }));
 		expect(keys(player.queue)).toEqual(['/articles/7']);
 	});
+
+	test('a summary still pending after the deadline fails with a useful message', async () => {
+		vi.useFakeTimers();
+		vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(reply(202, { pending: true }))));
+		const text = summaryTrack({ id: 7, title: 'Sette' }).text(new AbortController().signal);
+		const failed = expect(text).rejects.toThrow('Il riassunto è ancora in preparazione');
+		await vi.advanceTimersByTimeAsync(10 * 60_000);
+		await failed;
+	});
+});
+
+test('restoring the playlist preserves the current row and removes duplicate keys from old storage', () => {
+	const [a, b, c] = [1, 2, 3].map((id) => summaryTrack({ id, title: String(id) }));
+	const saved = savePlaylist(b, [track('solo-in-memoria'), a, c], 2, []);
+	expect(saved.currentPosition).toBe(1);
+	expect(restorePlaylist(saved).currentPosition).toBe(1);
+	expect(restorePlaylist({ ...saved, currentPosition: undefined }).currentPosition).toBe(0);
+
+	const old = restorePlaylist({ ...saved, currentPosition: 4, queue: [null, ...saveTracks([b, a, a, c])] });
+	expect(old.current?.key).toBe(b.key);
+	expect(keys(old.queue)).toEqual([a.key, c.key]);
+	expect(old.currentPosition).toBe(1);
 });
 
 test('kept across reloads: summaries and texts, not the tracks that cannot be made again', async () => {

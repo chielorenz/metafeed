@@ -1,16 +1,13 @@
 <script lang="ts">
-	// Bar at the bottom of every page while something is loaded or queued:
-	// what plays, with back / play-pause / next. Tapping the title opens the
-	// queue right above the bar, which stays with its controls (rows: see
-	// QueueRow), and 🗑 to empty it.
+	// The bottom bar opens the shared listening queue.
 	import { fade, fly } from 'svelte/transition';
 	import { afterNavigate } from '$app/navigation';
 	import Icon from './Icon.svelte';
 	import QueueRow from './QueueRow.svelte';
 	import { player } from './player.svelte.js';
 
+	let { height = $bindable(0) }: { height?: number } = $props();
 	let open = $state(false);
-	let barHeight = $state(0);
 
 	// Closes by itself when there is nothing left, and when going elsewhere
 	// (the tab bar stays usable under it).
@@ -19,17 +16,15 @@
 	});
 	afterNavigate(() => (open = false));
 
-	let note = $derived.by(() => {
-		if (player.status === 'loading') return player.loadingLabel;
-		if (player.status === 'error') return `Lettura non riuscita: ${player.error}`;
-		return '';
-	});
-
-	// With nothing loaded, the bar shows the first in the queue: what ▶ plays.
 	let shown = $derived(player.current?.title ?? player.queue[0]?.title ?? '');
 </script>
 
 <svelte:window onkeydown={(event) => open && event.key === 'Escape' && (open = false)} />
+
+{#snippet trackInfo()}
+	<span class={['title', { waiting: !player.current }]}>{shown}</span>
+	{#if player.notice}<span class="sub">{player.notice}</span>{/if}
+{/snippet}
 
 {#if player.visible}
 	{#if open}
@@ -41,59 +36,64 @@
 			transition:fade={{ duration: 160 }}
 		></div>
 		<div
+			id="listening-queue"
 			class="sheet"
 			role="dialog"
 			aria-label="Coda di ascolto"
-			style:bottom="calc(var(--tabbar) + {barHeight}px)"
+			style:bottom="calc(var(--tabbar) + {height}px)"
 			transition:fly={{ y: 24, duration: 160 }}
 		>
 			<div class="head">
 				<h2 class="label">Coda{player.queue.length ? ` (${player.queue.length})` : ''}</h2>
-				<button class="icon-button" onclick={() => player.clear()} title="Ferma e svuota la coda"
+				<button class="icon-button" onclick={() => player.clear()} title="Ferma e svuota la coda di riproduzione"
 					><Icon name="trash" size={18} /></button
 				>
-				<button class="icon-button" onclick={() => (open = false)} title="Chiudi"><Icon name="close" size={18} /></button>
 			</div>
 			<ol>
-				{#if player.current}
-					<!-- What plays now: first, highlighted, links to its page. -->
-					<li class="now">
-						<Icon name="play" size={12} />
-						<a class="title" href={player.href} onclick={() => (open = false)}>{player.title}</a>
-					</li>
-				{/if}
-				{#each player.queue as track (track.key)}
-					<QueueRow {track} />
+				{#each player.queueRows as track, index (track.key)}
+					<QueueRow {track} {index} />
 				{/each}
 			</ol>
 		</div>
 	{/if}
-
-	<div class="bar" role="region" aria-label="Lettore" bind:clientHeight={barHeight}>
-		<button class="info" onclick={() => (open = !open)} aria-expanded={open} title={open ? 'Chiudi la coda' : 'Mostra la coda'}>
-			<span class={['title', { waiting: !player.current }]}>{shown}</span>
-			{#if note}<span class="sub">{note}</span>{/if}
-		</button>
-		<button class="icon-button toggle" onclick={() => (open = !open)} tabindex="-1" aria-hidden="true"
-			><Icon name={open ? 'down' : 'up'} size={16} /></button
-		>
-		<div class="controls">
+	<div class="bar" role="region" aria-label="Lettore" bind:offsetHeight={height}>
+		<div class="bar-content">
+			{#if player.current}
+				<a class="info" href={player.current.href} title="Apri la pagina del brano" onclick={() => (open = false)}>
+					{@render trackInfo()}
+				</a>
+			{:else}
+				<button class="info" onclick={() => (open = !open)} aria-expanded={open} title={open ? 'Chiudi la coda' : 'Mostra la coda'}>
+					{@render trackInfo()}
+				</button>
+			{/if}
 			<button
 				class="icon-button"
-				onclick={() => player.previous()}
-				disabled={!player.current}
-				title={player.history.length ? 'Precedente' : "Dall'inizio"}><Icon name="previous" size={18} /></button
+				onclick={() => (open = !open)}
+				aria-expanded={open}
+				aria-controls={open ? 'listening-queue' : undefined}
+				title={open ? 'Chiudi la coda' : 'Mostra la coda'}
+				aria-label={open ? 'Chiudi la coda' : 'Mostra la coda'}
+			><Icon name={open ? 'down' : 'up'} size={16} /></button
 			>
-			<button
-				class="icon-button main"
-				onclick={() => player.toggle()}
-				disabled={player.status === 'loading'}
-				title={player.status === 'playing' ? 'Pausa' : 'Ascolta'}
-				><Icon name={player.status === 'playing' ? 'pause' : 'play'} size={18} /></button
-			>
-			<button class="icon-button" onclick={() => player.next()} disabled={!player.queue.length} title="Successivo"
-				><Icon name="next" size={18} /></button
-			>
+			<div class="controls">
+				<button
+					class="icon-button"
+					onclick={() => player.previous()}
+					disabled={!player.current}
+					title={player.history.length ? 'Precedente' : "Dall'inizio"}><Icon name="previous" size={18} /></button
+				>
+				<button
+					class="icon-button primary"
+					onclick={() => player.toggle()}
+					disabled={player.status === 'loading'}
+					title={player.status === 'playing' ? 'Pausa' : 'Ascolta'}
+					><Icon name={player.status === 'playing' ? 'pause' : 'play'} size={18} /></button
+				>
+				<button class="icon-button" onclick={() => player.next()} disabled={!player.queue.length} title="Successivo"
+					><Icon name="next" size={18} /></button
+				>
+			</div>
 		</div>
 	</div>
 {/if}
@@ -102,28 +102,41 @@
 	.bar {
 		position: fixed;
 		inset: auto 0 var(--tabbar);
-		display: flex;
-		gap: 0.4rem;
-		align-items: center;
-		padding: 0.45rem max(1.25rem, calc((100vw - 720px) / 2 + 1.25rem));
 		border-top: 1px solid var(--border);
 		background: var(--accent-soft);
 		z-index: 15;
 	}
 
-	/* Title (and note) in the middle of the bar's height: the button is taller
-	   than one line (the controls' height). */
+	.bar-content {
+		display: flex;
+		gap: 0.4rem;
+		align-items: center;
+		max-width: var(--content-width);
+		margin-inline: auto;
+		padding: 0.45rem var(--content-inset);
+	}
+
+	/* Keep the title and playback status centered vertically beside the controls. */
 	.info {
 		display: grid;
 		align-content: center;
 		flex: 1;
 		min-width: 0;
+		min-height: 2.25rem;
 		padding: 0.2rem 0;
 		border: none;
 		border-radius: 0;
 		background: none;
+		color: inherit;
+		font-size: 0.9rem;
 		font-weight: 400;
 		text-align: left;
+		text-decoration: none;
+	}
+
+	a.info:hover .title,
+	a.info:focus-visible .title {
+		text-decoration: underline;
 	}
 
 	.info .title,
@@ -146,23 +159,12 @@
 		font-size: 0.8rem;
 	}
 
-	.toggle {
-		color: var(--muted);
-	}
-
 	.controls {
 		display: flex;
 		flex-shrink: 0;
 		gap: 0.15rem;
 		align-items: center;
-	}
-
-	.controls .main {
-		width: 2.5rem;
-		height: 2.5rem;
-		border-radius: 8px;
-		background: var(--accent);
-		color: var(--on-accent);
+		margin-inline-end: var(--edge);
 	}
 
 	button:disabled {
@@ -182,12 +184,12 @@
 	.sheet {
 		position: fixed;
 		left: 50%;
-		width: min(720px, 100%);
+		width: min(var(--content-width), 100%);
 		max-height: 60vh;
 		overflow-x: hidden;
 		overflow-y: auto;
 		transform: translateX(-50%);
-		padding: 0.5rem 1.25rem 0.25rem;
+		padding: 0.5rem var(--content-inset) 0.25rem;
 		border-radius: 12px 12px 0 0;
 		background: var(--bg);
 		box-shadow: 0 -6px 24px rgb(0 0 0 / 0.2);
@@ -209,29 +211,5 @@
 		margin: 0;
 		padding: 0;
 		list-style: none;
-	}
-
-	/* What plays now: highlighted, first in the list. */
-	li.now {
-		display: flex;
-		gap: 0.5rem;
-		align-items: center;
-		min-height: 2.5rem;
-		margin-right: var(--edge);
-		border-top: 1px solid var(--border);
-		color: var(--accent);
-	}
-
-	li.now .title {
-		overflow: hidden;
-		flex: 1;
-		min-width: 0;
-		padding: 0.45rem 0;
-		color: var(--fg);
-		font-size: 0.92rem;
-		font-weight: 600;
-		text-decoration: none;
-		white-space: nowrap;
-		text-overflow: ellipsis;
 	}
 </style>

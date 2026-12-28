@@ -40,7 +40,8 @@ test('none before the first; picks in their order, deleted articles dropped', ()
 	written([first, second], [
 		{ id: second, reason: 'bello' },
 		{ id: 999_999, reason: 'sparito' },
-		{ id: first, reason: 'utile' }
+		{ id: first, reason: 'utile' },
+		{ id: second, reason: 'ripetuto' }
 	]);
 	const recap = getRecap()!;
 	expect(recap.text).toBe('Testo');
@@ -50,7 +51,7 @@ test('none before the first; picks in their order, deleted articles dropped', ()
 	]);
 });
 
-test('written from what is still to read; picks the LLM made up are dropped', async () => {
+test('uses unread articles and drops invalid, duplicate and invented picks', async () => {
 	setupRecap();
 	const source = addSource('Il Post');
 	const toRead = addArticle(source, { title: 'Da leggere' });
@@ -59,10 +60,12 @@ test('written from what is still to read; picks the LLM made up are dropped', as
 	llm.answer = JSON.stringify({
 		text: ' Il riassunto. ',
 		picks: [
+			null,
+			{ id: toRead, reason: ' ' },
 			{ id: toRead, reason: 'da vedere' },
+			{ id: toRead, reason: 'duplicato' },
 			{ id: 999_999, reason: 'inventato' }
-		],
-		speech: 'Da ascoltare'
+		]
 	});
 
 	requestRecap();
@@ -72,8 +75,8 @@ test('written from what is still to read; picks the LLM made up are dropped', as
 	expect(llm.prompt).not.toContain('Già letto');
 	expect(llm.prompt).not.toContain('Archiviato');
 	const recap = getRecap()!;
-	expect(recap).toMatchObject({ status: 'done', text: 'Il riassunto.', speech: 'Da ascoltare' });
-	expect(recap.picks.map((p) => p.article.id)).toEqual([toRead]);
+	expect(recap).toMatchObject({ status: 'done', text: 'Il riassunto.' });
+	expect(recap.picks.map((p) => [p.article.id, p.reason])).toEqual([[toRead, 'da vedere']]);
 });
 
 test('with nothing to read, no LLM call', async () => {

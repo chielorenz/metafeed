@@ -32,9 +32,30 @@ export type ListQuery = {
 	source: number | null;
 };
 
+export type ReadySummary = Pick<ArticleItem, 'id' | 'title'>;
+
 export const PAGE_SIZE = 30;
+export const ARTICLE_BATCH_SIZE = 100;
 
 type ArticleChange = { status: Status } | { read: true } | { summary: true };
+
+export const articleHref = (id: number) => `/articles/${id}`;
+
+/** Reloads the state of all requested articles, within the API's batch limit. */
+export async function fetchArticlesById(ids: number[], signal: AbortSignal): Promise<ArticleItem[]> {
+	const requests: Promise<ArticleItem[]>[] = [];
+	for (let start = 0; start < ids.length; start += ARTICLE_BATCH_SIZE) {
+		const batch = ids.slice(start, start + ARTICLE_BATCH_SIZE);
+		requests.push(
+			fetch(`/api/articles?ids=${batch.join(',')}`, { signal }).then(async (response) => {
+				if (!response.ok) throw new Error(`HTTP ${response.status}`);
+				const { articles }: { articles: ArticleItem[] } = await response.json();
+				return articles;
+			})
+		);
+	}
+	return (await Promise.all(requests)).flat();
+}
 
 /** Changes an article on the server; returns its updated copy. */
 export async function postArticle(id: number, change: ArticleChange, init: RequestInit = {}) {
@@ -68,7 +89,7 @@ export function originalUrl(article: Links) {
 }
 
 /** Ids from "1,2,3" (query string, form field): positive integers only, at most `max`. */
-export function parseIds(text: string | null, max = 100) {
+export function parseIds(text: string | null, max = ARTICLE_BATCH_SIZE) {
 	return (text ?? '')
 		.split(',')
 		.map(Number)

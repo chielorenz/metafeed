@@ -13,11 +13,10 @@
 			href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
 		/>
 		<script>
-			// Theme chosen in Impostazioni or with the header toggle (theme.svelte.ts),
-			// applied before the page paints.
+			// Apply the theme chosen in the header before the page paints.
 			try {
 				const theme = localStorage.getItem('metafeed.theme');
-				if (theme) document.documentElement.dataset.theme = theme;
+				if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
 			} catch {}
 		</script>
 		<link rel="manifest" href="/manifest.webmanifest" />

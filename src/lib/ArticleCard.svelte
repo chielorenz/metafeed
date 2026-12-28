@@ -1,15 +1,19 @@
 <script lang="ts">
-	import { listUrl, originalUrl, type ArticleItem, type ListQuery } from './articles.js';
+	import ArticleLinks from './ArticleLinks.svelte';
+	import { articleHref, listUrl, originalUrl, type ArticleItem, type ListQuery } from './articles.js';
 	import { timeAgo } from './dates.js';
 	import Icon from './Icon.svelte';
 	import ShareButton from './ShareButton.svelte';
-	import { player, summaryTrack } from './player.svelte.js';
+	import { player } from './player.svelte.js';
+	import { summaryTrack } from './player-track.js';
 	import { Swipe } from './swipe.svelte.js';
 
 	let {
 		article,
 		query,
 		selected = false,
+		reason,
+		shortcuts = true,
 		onarchive,
 		onsummary,
 		onread
@@ -18,6 +22,8 @@
 		// Current list filters, to build the source link.
 		query: ListQuery;
 		selected?: boolean;
+		reason?: string;
+		shortcuts?: boolean;
 		// Archive, or put back in the list when already archived.
 		onarchive: () => void;
 		onsummary: () => void;
@@ -33,7 +39,7 @@
 	};
 
 	// The summary page, which is also the summary's key in the player.
-	let href = $derived(`/articles/${article.id}`);
+	let href = $derived(articleHref(article.id));
 	let mine = $derived(player.isCurrent(href) && player.active);
 	let queued = $derived(player.isQueued(href));
 	// The title opens the original; the discussion has its own icon.
@@ -114,16 +120,16 @@
 					<span class="time">· <time datetime={article.published_at}>{timeAgo(article.published_at)}</time></span>
 					{#if article.summary_status === 'done'}
 						<button
-							class={['icon-button', 'play', { on: mine }]}
+							class={['icon-button', { on: mine }]}
 							title={mine && player.status === 'playing' ? 'Pausa' : 'Ascolta il riassunto'}
 							onclick={listen}
-							><Icon name={mine && player.status === 'playing' ? 'pause' : 'play'} size={14} /></button
+							><Icon name={mine && player.status === 'playing' ? 'pause' : 'play'} /></button
 						>
 						{#if !player.isCurrent(href)}
 							<button
-								class={['icon-button', 'play', { on: queued }]}
+								class={['icon-button', { on: queued }]}
 								title={queued ? 'Togli dalla coda' : 'Ascolta dopo (aggiungi alla coda)'}
-								onclick={toggleQueue}><Icon name={queued ? 'queued' : 'queue'} size={15} /></button
+								onclick={toggleQueue}><Icon name={queued ? 'queued' : 'queue'} /></button
 							>
 						{/if}
 					{/if}
@@ -142,7 +148,9 @@
 				{:else}
 					<a class="title" {href} draggable="false" onclick={onread}>{article.title}</a>
 				{/if}
-				{#if article.excerpt}
+				{#if reason}
+					<p class="pick-reason">{reason}</p>
+				{:else if article.excerpt}
 					<!-- Two lines; when it is cut, a tap opens and closes the rest. -->
 					{#if clamped || expanded}
 						<button
@@ -177,51 +185,33 @@
 			<span class="actions">
 				<button
 					class="icon-button"
-					title={article.status === 'done' ? 'Rimetti in lista (e)' : 'Archivia (e)'}
+					title={`${article.status === 'done' ? 'Rimetti in lista' : 'Archivia'}${shortcuts ? ' (e)' : ''}`}
 					aria-pressed={article.status === 'done'}
-					onclick={onarchive}><Icon name="archive" size={18} /></button
+					onclick={onarchive}><Icon name="archive" /></button
 				>
 				{#if article.summary_status}
 					<a
-						class={['icon-button', 'ai', article.summary_status]}
+						class={['icon-button', 'ai', article.summary_status, {
+							on: article.summary_status !== 'failed',
+							danger: article.summary_status === 'failed'
+						}]}
 						{href}
 						title={summaryTitle[article.summary_status]}
 						draggable="false"
-						onclick={onread}><Icon name="sparkle" size={18} /></a
+						onclick={onread}><Icon name="sparkle" /></a
 					>
 				{:else}
-					<button class="icon-button" title="Riassumi (s)" onclick={onsummary}
-						><Icon name="sparkle" size={18} /></button
+					<button class="icon-button" title={shortcuts ? 'Riassumi (s)' : 'Riassumi'} onclick={onsummary}
+						><Icon name="sparkle" /></button
 					>
 				{/if}
 			</span>
 			<span class="actions read">
-				{#if article.comments_url}
-					<a
-						class="icon-button"
-						href={article.comments_url}
-						target="_blank"
-						rel="noopener noreferrer"
-						title="Apri la discussione (o)"
-						draggable="false"
-						onclick={onread}><Icon name="comment" size={18} /></a
-					>
-				{/if}
-				{#if article.url && article.url !== article.comments_url}
-					<a
-						class="icon-button"
-						href={article.url}
-						target="_blank"
-						rel="noopener noreferrer"
-						title="Apri l'originale"
-						draggable="false"
-						onclick={onread}><Icon name="external" size={17} /></a
-					>
-				{/if}
+				<ArticleLinks {article} {onread} shortcut={shortcuts} />
 				<!-- The article's page in Metafeed (summary, listening), the one whose
 				     link "Condividi" copies. -->
 				<a class="icon-button" {href} title="Apri in Metafeed" draggable="false" onclick={onread}
-					><Icon name="book" size={18} /></a
+					><Icon name="book" /></a
 				>
 				<ShareButton id={article.id} />
 			</span>
@@ -239,7 +229,10 @@
 	   archive, accent to summarize. */
 	.behind {
 		position: absolute;
-		inset: 0;
+		/* 1px short of the card's top and bottom: the moving card is drawn on
+		   its own layer, and its edge would let a hairline of the action's color
+		   show above and below it. */
+		inset: 1px 0;
 		display: flex;
 		gap: 0.5rem;
 		align-items: center;
@@ -275,20 +268,12 @@
 	}
 
 	.card {
+		--icon-color: var(--fg);
 		position: relative;
 		padding: 0.9rem 1.25rem 0.6rem;
 		background: var(--bg);
 		touch-action: pan-y;
 		transition: transform 0.25s ease;
-	}
-
-	/* The card is wider than the column (for the selection and the swipe); the
-	   divider is as wide as the content. */
-	.card::after {
-		content: '';
-		position: absolute;
-		inset: auto 1.25rem 0;
-		border-bottom: 1px solid var(--border);
 	}
 
 	.card.dragging {
@@ -343,10 +328,6 @@
 		margin-right: var(--edge);
 	}
 
-	.actions .icon-button:hover {
-		color: var(--fg);
-	}
-
 	.source {
 		overflow: hidden;
 		color: var(--fg);
@@ -361,19 +342,8 @@
 		color: var(--muted);
 	}
 
-	/* ✦ once a summary is asked: a ring turning around it while it is
-	   written, a soft background when it is ready, red when it failed. */
-	.actions .ai.pending,
-	.actions .ai.done {
-		color: var(--accent);
-	}
-
-	.actions .ai.done {
-		background: var(--accent-soft);
-	}
-
 	.actions .ai.failed {
-		color: var(--danger);
+		--icon-color: var(--danger);
 	}
 
 	.ai.pending {
@@ -395,13 +365,6 @@
 		.ai.pending::after {
 			animation: none;
 		}
-	}
-
-	/* Small, to fit the meta row; accent when on (playing, queued). */
-	.play {
-		width: 1.5rem;
-		height: 1.5rem;
-		margin-left: 0.15rem;
 	}
 
 	img {
@@ -426,19 +389,23 @@
 		-webkit-user-drag: none;
 	}
 
-	/* Read but still in the list: dimmed, the actions stay at full strength. */
-	.read .main {
+	/* Dim the article content while keeping its controls legible. */
+	.read :is(.source, .time, .title, .excerpt, .pick-reason, img) {
 		opacity: 0.5;
+	}
+
+	.excerpt,
+	.pick-reason {
+		margin: 0.3rem 0 0;
+		color: var(--muted);
+		font-size: 0.9rem;
+		line-height: 1.45;
 	}
 
 	.excerpt {
 		display: -webkit-box;
 		width: 100%;
 		overflow: hidden;
-		margin: 0.3rem 0 0;
-		color: var(--muted);
-		font-size: 0.9rem;
-		line-height: 1.45;
 		-webkit-box-orient: vertical;
 		-webkit-line-clamp: 2;
 		line-clamp: 2;
@@ -464,10 +431,6 @@
 
 	button.excerpt:hover {
 		color: var(--fg);
-	}
-
-	.icon-button[aria-pressed='true'] {
-		color: var(--accent);
 	}
 
 </style>

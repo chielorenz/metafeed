@@ -1,10 +1,14 @@
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { onDestroy, tick } from 'svelte';
+	import { flip } from 'svelte/animate';
+	import { prefersReducedMotion } from 'svelte/motion';
 	import { fade } from 'svelte/transition';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { goto, refreshAll } from '$app/navigation';
 	import ArticleCard from '#lib/ArticleCard.svelte';
 	import {
+		articleHref,
+		fetchArticlesById,
 		listParams,
 		listRows,
 		listUrl,
@@ -12,11 +16,14 @@
 		sendRead,
 		webUrl,
 		type ArticleItem,
+		type ReadySummary,
 		type Status
 	} from '#lib/articles.js';
 	import Icon from '#lib/Icon.svelte';
 	import { help } from '#lib/help.svelte.js';
-	import { player, summaryTrack } from '#lib/player.svelte.js';
+	import { player } from '#lib/player.svelte.js';
+	import { summaryTrack } from '#lib/player-track.js';
+	import { pollWhileVisible } from '#lib/poll.js';
 	import { count } from '#lib/text.js';
 	import type { PageProps } from './$types';
 
@@ -27,6 +34,59 @@
 	let hasMore = $derived(data.hasMore);
 	// Where the loaded pages end (the archive is not sorted by publication).
 	let next = $derived(data.next);
+
+	let readyIds = $derived(data.readyIds);
+	// Ready summaries not yet in the queue or playing: what "Aggiungi alla coda" would add.
+	let readyCount = $derived.by(() => {
+		const unavailable = new Set(player.queueRows.map((track) => track.key));
+		return readyIds.filter((id) => !unavailable.has(articleHref(id))).length;
+	});
+	let addingSummaries = $state(false);
+	let countRequest = 0;
+
+	async function refreshReadyCount() {
+		const query = data.query;
+		const request = ++countRequest;
+		const params = listParams(query);
+		params.set('ids', '1');
+		try {
+			const response = await fetch(`/api/articles/summaries?${params}`);
+			if (!response.ok) return;
+			const { ids }: { ids: number[] } = await response.json();
+			if (data.query === query && request === countRequest) readyIds = ids;
+		} catch {
+			// Keep the previous count if the connection is unavailable.
+		}
+	}
+
+	async function addReadySummaries() {
+		if (addingSummaries) return;
+		const query = data.query;
+		const request = ++countRequest;
+		const params = listParams(query);
+		addingSummaries = true;
+		message = '';
+		try {
+			const response = await fetch(`/api/articles/summaries?${params}`);
+			if (!response.ok) throw new Error(`HTTP ${response.status}`);
+			const { summaries }: { summaries: ReadySummary[] } = await response.json();
+			player.enqueueAll(
+				summaries.map((summary) =>
+					summaryTrack(summary, () => {
+						const article = articles.find((item) => item.id === summary.id);
+						if (article) read(article);
+						else sendRead(summary.id);
+					})
+				)
+			);
+			if (data.query !== query) return;
+			if (request === countRequest) readyIds = summaries.map((summary) => summary.id);
+		} catch {
+			if (data.query === query) message = 'Impossibile aggiungere i riassunti alla coda, riprova.';
+		} finally {
+			addingSummaries = false;
+		}
+	}
 
 	let selected = $state(-1);
 	let loadingMore = $state(false);
@@ -49,6 +109,7 @@
 		if (document.activeElement !== searchInput) searchText = q;
 	});
 	let searchTimer: ReturnType<typeof setTimeout> | undefined;
+	onDestroy(() => clearTimeout(searchTimer));
 
 	// Searches as you type (after a pause), replacing the history entry.
 	function search(q: string, delay = 300) {
@@ -100,17 +161,23 @@
 	}
 
 	function replace(article: ArticleItem) {
-		articles = articles.map((a) => (a.id === article.id ? article : a));
+		articles = articles.map((a) =>
+			a.id === article.id ? { ...article, read_at: article.read_at ?? a.read_at } : a
+		);
 	}
 
 	async function change(article: ArticleItem, status: Status) {
+		const query = data.query;
 		message = '';
 		replace({ ...article, status });
 		moved = status === data.query.status ? moved.filter((id) => id !== article.id) : [...moved, article.id];
 		try {
 			// The server copy is the reference (e.g. summary status changed meanwhile).
-			replace(await postArticle(article.id, { status }));
+			const saved = await postArticle(article.id, { status });
+			if (data.query === query) replace(saved);
+			if (saved.summary_status === 'done') void refreshReadyCount();
 		} catch {
+			if (data.query !== query) return;
 			replace(article);
 			moved = moved.filter((id) => id !== article.id);
 			message = 'Salvataggio non riuscito, riprova.';
@@ -127,16 +194,20 @@
 		void change(article, data.query.status);
 	}
 
-	// The card stays where it is, now with the summary badge; the summary goes
-	// at the end of the listening queue (played once it is written).
 	async function summarize(article: ArticleItem) {
 		if (article.summary_status) return;
+		const query = data.query;
 		message = '';
 		try {
-			replace(await postArticle(article.id, { summary: true }));
-			player.enqueue(summaryTrack(article, () => read(article)));
+			const saved = await postArticle(article.id, { summary: true });
+			if (data.query === query) {
+				articles = articles.map((item) =>
+					item.id === saved.id ? { ...item, summary_status: saved.summary_status } : item
+				);
+				if (saved.summary_status === 'done') void refreshReadyCount();
+			}
 		} catch {
-			message = 'Richiesta del riassunto non riuscita, riprova.';
+			if (data.query === query) message = 'Richiesta del riassunto non riuscita, riprova.';
 		}
 	}
 
@@ -151,24 +222,21 @@
 
 	$effect(() => {
 		if (!pending) return;
-		const ids = pending;
-		const timer = setInterval(async () => {
-			if (document.hidden) return;
-			try {
-				const response = await fetch(`/api/articles?ids=${ids}`);
-				if (!response.ok) return;
-				const { articles: fresh }: { articles: ArticleItem[] } = await response.json();
-				const status = new Map(fresh.map((a) => [a.id, a.summary_status]));
-				articles = articles.map((a) =>
-					status.has(a.id) && status.get(a.id) !== a.summary_status
-						? { ...a, summary_status: status.get(a.id)! }
-						: a
-				);
-			} catch {
-				// offline: try again at the next tick
-			}
-		}, 4000);
-		return () => clearInterval(timer);
+		const ids = pending.split(',').map(Number);
+		const query = data.query;
+		return pollWhileVisible(4000, async (signal) => {
+			const fresh = await fetchArticlesById(ids, signal);
+			if (signal.aborted || data.query !== query) return;
+			const finished = new Map(fresh.filter((a) => a.summary_status !== 'pending').map((a) => [a.id, a]));
+			if (!finished.size) return;
+			articles = articles.map((article) => {
+				const update = finished.get(article.id);
+				return update && article.summary_status === 'pending'
+					? { ...article, summary_status: update.summary_status }
+					: article;
+			});
+			void refreshReadyCount();
+		});
 	});
 
 	// Opened (link, discussion, summary): it stays in the list, dimmed.
@@ -187,21 +255,23 @@
 
 	async function loadMore() {
 		if (!next || loadingMore) return;
+		const query = data.query;
 		loadingMore = true;
 		loadFailed = false;
 		try {
-			const params = listParams(data.query);
-			params.set('status', data.query.status);
+			const params = listParams(query);
 			params.set('before', next.at);
 			params.set('beforeId', String(next.id));
 			const response = await fetch(`/api/articles?${params}`);
 			if (!response.ok) throw new Error(`HTTP ${response.status}`);
 			const page: { articles: ArticleItem[]; hasMore: boolean; next: typeof next } = await response.json();
+			if (data.query !== query) return;
 			const known = new Set(articles.map((a) => a.id));
 			articles = [...articles, ...page.articles.filter((a) => !known.has(a.id))];
 			hasMore = page.hasMore;
 			next = page.next;
 		} catch {
+			if (data.query !== query) return;
 			message = 'Caricamento non riuscito, riprova.';
 			loadFailed = true;
 		} finally {
@@ -292,7 +362,7 @@
 				}
 				break;
 			case 'Enter':
-				if (current) void goto(`/articles/${current.id}`);
+				if (current) void goto(articleHref(current.id));
 				break;
 			case 'e':
 				if (current) toggleArchive(current);
@@ -326,8 +396,6 @@
 	<title>Metafeed</title>
 </svelte:head>
 
-<h1 class="page-title">Feed</h1>
-
 <div class="bar">
 	<!-- The filters (search, source) stay when switching tab. -->
 	<nav class="tabs" aria-label="Stato">
@@ -343,7 +411,7 @@
 		aria-expanded={showFilters}
 		aria-controls="filters"
 		title={filtering ? 'Togli i filtri' : 'Cerca e filtra (/)'}
-		onclick={toggleFilters}><Icon name={showFilters && filtering ? 'close' : 'filter'} size={20} /></button
+		onclick={toggleFilters}><Icon name={showFilters && filtering ? 'close' : 'filter'} /></button
 	>
 </div>
 
@@ -393,6 +461,16 @@
 	<p class="error" role="alert">{message}</p>
 {/if}
 
+{#if readyCount > 0}
+	<div class="ready-summaries">
+		<strong>{count(readyCount, 'riassunto pronto', 'riassunti pronti')}</strong>
+		<button class="ghost" onclick={addReadySummaries} disabled={addingSummaries}>
+			<Icon name="queue" size={18} />
+			{addingSummaries ? 'Aggiungo…' : 'Aggiungi alla coda'}
+		</button>
+	</div>
+{/if}
+
 {#if articles.length === 0}
 	<p class="empty">
 		{#if data.sources.length === 0}
@@ -406,9 +484,9 @@
 		{/if}
 	</p>
 {:else}
-	<ul>
+	<ul class="article-list">
 		{#each rows as row (rowKey(row))}
-			<li data-index={row.start}>
+			<li data-index={row.start} animate:flip={{ duration: prefersReducedMotion.current ? 0 : 200 }}>
 				{#if !row.moved}
 					{const article = $derived(row.items[0])}
 					<ArticleCard
@@ -478,11 +556,6 @@
 	.filter {
 		align-self: center;
 		margin-right: var(--edge);
-		color: var(--muted);
-	}
-
-	.filter.on {
-		color: var(--accent);
 	}
 
 	.filters {
@@ -533,13 +606,22 @@
 		font-weight: 600;
 	}
 
+	.ready-summaries {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.25rem 0.75rem;
+		margin: 0.75rem 0 0.25rem;
+		padding: 0.4rem 0.65rem;
+		border-radius: 8px;
+		background: var(--surface);
+		font-size: 0.9rem;
+	}
 
-
-
-	ul {
-		list-style: none;
-		margin: 0 -1.25rem;
-		padding: 0;
+	li,
+	.moved {
+		scroll-margin-bottom: calc(var(--tabbar) + var(--player-height));
 	}
 
 	.empty {
@@ -554,27 +636,12 @@
 	}
 
 	.moved {
-		position: relative;
 		display: flex;
 		gap: 0.6rem;
 		align-items: center;
 		padding: 0.35rem 1.25rem;
 		color: var(--muted);
 		font-size: 0.85rem;
-	}
-
-	/* The same inset divider as the cards. */
-	.moved::after {
-		content: '';
-		position: absolute;
-		inset: auto 1.25rem 0;
-		border-bottom: 1px solid var(--border);
-	}
-
-	/* No divider under the last row of the list. */
-	li:last-child > .moved:last-child::after,
-	li:last-child > :global(.swipe .card::after) {
-		display: none;
 	}
 
 	.moved.selected {

@@ -1,23 +1,17 @@
 <script lang="ts">
 	// Every section is laid out the same way: its label (with its tools on the
-	// right), then rows of name, a grey line of details and icon actions.
+	// right), then rows with name, details and actions.
 	import { enhance } from '$app/forms';
 	import { timeAgo } from '#lib/dates.js';
 	import Icon from '#lib/Icon.svelte';
 	import { count } from '#lib/text.js';
-	import { theme, type ThemeChoice } from '#lib/theme.svelte.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
 
 	let refreshing = $state(false);
 	let copied = $state(false);
-
-	const themes: [ThemeChoice, string][] = [
-		['system', 'Sistema'],
-		['light', 'Chiaro'],
-		['dark', 'Scuro']
-	];
+	let localMcp = $derived(['localhost', '127.0.0.1', '[::1]'].includes(new URL(data.mcpUrl).hostname));
 
 	const articles = (n: number) => count(n, 'articolo', 'articoli');
 
@@ -36,11 +30,9 @@
 	<title>Impostazioni · Metafeed</title>
 </svelte:head>
 
-<h1 class="page-title">Impostazioni</h1>
-
 <section>
 	<div class="head">
-		<h2 class="label">Fonti</h2>
+		<h2>Sorgenti</h2>
 		{#if data.sources.length > 0}
 			<form
 				method="POST"
@@ -54,7 +46,7 @@
 				})}
 			>
 				<button class={['icon-button', { spinning: refreshing }]} disabled={refreshing} title="Aggiorna tutte"
-					><Icon name="refresh" size={18} /></button
+					><Icon name="refresh" /></button
 				>
 			</form>
 		{/if}
@@ -80,11 +72,10 @@
 			{#each data.sources as source (source.id)}
 				<li class={{ disabled: !source.enabled }}>
 					<div class="info">
-						<a class="name" href="/?source={source.id}" title="Articoli di questa fonte"
+						<a class="name" href="/?source={source.id}" title={address(source.url)}
 							>{source.title ?? address(source.url)}</a
 						>
 						<span class="details">
-							{#if source.title}{address(source.url)} ·{/if}
 							{articles(source.articles)} ·
 							{#if !source.enabled}
 								disattivata
@@ -101,7 +92,7 @@
 					<form method="POST" action="?/toggle" {@attach enhance()}>
 						<input type="hidden" name="id" value={source.id} />
 						<button class="icon-button" title={source.enabled ? 'Disattiva' : 'Attiva'}
-							><Icon name={source.enabled ? 'pause' : 'play'} size={16} /></button
+							><Icon name={source.enabled ? 'pause' : 'play'} /></button
 						>
 					</form>
 					<form
@@ -112,7 +103,7 @@
 						})}
 					>
 						<input type="hidden" name="id" value={source.id} />
-						<button class="icon-button danger" title="Elimina"><Icon name="trash" size={18} /></button>
+						<button class="icon-button danger" title="Elimina"><Icon name="trash" /></button>
 					</form>
 				</li>
 			{/each}
@@ -124,16 +115,16 @@
 
 <section>
 	<div class="head">
-		<h2 class="label">Assistenti (MCP)</h2>
+		<h2>MCP</h2>
 	</div>
-	<p class="hint">
-		Per usare Metafeed da ChatGPT, Claude o altri assistenti, aggiungi questo indirizzo come server MCP: ti
-		chiederà di accedere e di consentire il collegamento.
-	</p>
+	<p class="hint">Aggiungi questo indirizzo come server MCP nel tuo assistente.</p>
 	<div class="add">
 		<code>{data.mcpUrl}</code>
 		<button onclick={copy}>{copied ? 'Copiato' : 'Copia'}</button>
 	</div>
+	{#if localMcp}
+		<p class="hint local-address">Questo indirizzo è accessibile solo da questo dispositivo.</p>
+	{/if}
 	{#if data.assistants.length}
 		<ul>
 			{#each data.assistants as assistant (assistant.id)}
@@ -146,9 +137,16 @@
 								: ''}
 						</span>
 					</div>
-					<form method="POST" action="?/disconnect" {@attach enhance()}>
+					<form
+						class="disconnect"
+						method="POST"
+						action="?/disconnect"
+						{@attach enhance(({ cancel }) => {
+							if (!confirm(`Scollegare ${assistant.name} da Metafeed?`)) cancel();
+						})}
+					>
 						<input type="hidden" name="id" value={assistant.id} />
-						<button class="icon-button" title="Scollega"><Icon name="close" size={18} /></button>
+						<button aria-label={`Scollega ${assistant.name}`}>Scollega</button>
 					</form>
 				</li>
 			{/each}
@@ -158,18 +156,7 @@
 
 <section>
 	<div class="head">
-		<h2 class="label">Tema</h2>
-	</div>
-	<div class="segmented" role="radiogroup" aria-label="Tema">
-		{#each themes as [value, label] (value)}
-			<button role="radio" aria-checked={theme.choice === value} onclick={() => theme.set(value)}>{label}</button>
-		{/each}
-	</div>
-</section>
-
-<section>
-	<div class="head">
-		<h2 class="label">Account</h2>
+		<h2>Account</h2>
 	</div>
 	<form method="POST" action="/logout">
 		<button>Esci</button>
@@ -178,14 +165,15 @@
 
 <style>
 	section {
-		margin-top: 1.25rem;
+		margin-top: 0.75rem;
 	}
 
 	section + section {
-		margin-top: 2.25rem;
+		margin-top: 1.5rem;
+		padding-top: 0.75rem;
 	}
 
-	/* Label on the left, tools on the right, the height of a button. */
+	/* Title on the left, tools on the right, the height of a button. */
 	.head {
 		display: flex;
 		justify-content: space-between;
@@ -194,10 +182,21 @@
 		margin: 0 var(--edge) 0.5rem 0;
 	}
 
+	.head h2 {
+		margin: 0;
+		font-size: 1.125rem;
+		font-weight: 650;
+		letter-spacing: -0.015em;
+	}
+
 	.hint {
 		margin: 0 0 0.75rem;
 		color: var(--muted);
 		font-size: 0.85rem;
+	}
+
+	.local-address {
+		margin: 0.4rem 0 0;
 	}
 
 	/* A field (or the address to copy) and its button. */
@@ -234,7 +233,7 @@
 		list-style: none;
 	}
 
-	/* Name and details on the left, icon actions on the right. */
+	/* Name and details on the left, actions on the right. */
 	li {
 		display: flex;
 		gap: 0.15rem;
@@ -242,10 +241,6 @@
 		margin-right: var(--edge);
 		padding: 0.6rem 0;
 		border-top: 1px solid var(--border);
-	}
-
-	li:last-child {
-		border-bottom: 1px solid var(--border);
 	}
 
 	.info {
@@ -269,40 +264,16 @@
 	}
 
 	.details {
-		overflow: hidden;
 		color: var(--muted);
 		font-size: 0.85rem;
-		white-space: nowrap;
-		text-overflow: ellipsis;
+	}
+
+	.disconnect {
+		margin-inline-end: calc(-1 * var(--edge));
 	}
 
 	.info .error {
 		margin: 0;
 	}
 
-	.danger:hover {
-		color: var(--danger);
-	}
-
-	/* Three options in one bordered control; the chosen one is filled. */
-	.segmented {
-		display: inline-flex;
-		padding: 0.15rem;
-		border: 1px solid var(--border);
-		border-radius: 8px;
-	}
-
-	.segmented button {
-		min-height: 1.85rem;
-		padding: 0 0.9rem;
-		border: none;
-		border-radius: 6px;
-		color: var(--muted);
-	}
-
-	.segmented button[aria-checked='true'] {
-		background: var(--surface);
-		color: var(--fg);
-		font-weight: 600;
-	}
 </style>

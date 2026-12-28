@@ -1,4 +1,4 @@
-import { PAGE_SIZE, type ArticleItem, type ListQuery, type Status } from '../articles.js';
+import { ARTICLE_BATCH_SIZE, PAGE_SIZE, type ArticleItem, type ListQuery, type ReadySummary, type Status } from '../articles.js';
 import { getDb, NOW, placeholders } from './db.js';
 import { plainText } from './feeds/parse.js';
 import type { Summary } from './summarize.js';
@@ -26,9 +26,10 @@ export function searchCondition(words: string) {
 }
 
 // WHERE conditions of a list (articles aliased `a`).
-function filters(query: ListQuery) {
+function filters(query: ListQuery, readyOnly = false) {
 	const where = ['a.status = ?'];
 	const params: (string | number)[] = [query.status];
+	if (readyOnly) where.push("a.summary_status = 'done'");
 	if (query.q) {
 		// Case-insensitive for ASCII letters.
 		const search = searchCondition(query.q);
@@ -57,12 +58,14 @@ type Row = Omit<ArticleItem, 'excerpt'> & { content: string | null };
 // The feed HTML stays on the server: only its excerpt goes to the page.
 const toItem = ({ content, ...row }: Row): ArticleItem => ({ ...row, excerpt: feedText(content, EXCERPT) });
 
+const sortKey = (query: ListQuery) => (query.status === 'done' ? 'a.archived_at' : 'a.published_at');
+
 // Newest first: the list by publication, the archive by when it was archived
 // (one archived by mistake is at the top). `before` continues after the
 // previous page; `next` is where this one ends.
 export function listArticles(query: ListQuery, before?: Cursor) {
 	const { where, params } = filters(query);
-	const key = query.status === 'done' ? 'a.archived_at' : 'a.published_at';
+	const key = sortKey(query);
 	if (before) {
 		where.push(`(${key} < ? OR (${key} = ? AND a.id < ?))`);
 		params.push(before.at, before.at, before.id);
@@ -86,9 +89,26 @@ export function listArticles(query: ListQuery, before?: Cursor) {
 	};
 }
 
+export function readySummaryIds(query: ListQuery) {
+	const { where, params } = filters(query, true);
+	return (
+		getDb()
+			.prepare(`SELECT a.id FROM articles a WHERE ${where.join(' AND ')}`)
+			.all(...params) as { id: number }[]
+	).map((row) => row.id);
+}
+
+export function listReadySummaries(query: ListQuery): ReadySummary[] {
+	const { where, params } = filters(query, true);
+	return getDb()
+		.prepare(`SELECT a.id, a.title FROM articles a WHERE ${where.join(' AND ')}
+			ORDER BY ${sortKey(query)} DESC, a.id DESC`)
+		.all(...params) as ReadySummary[];
+}
+
 // Several articles by id (at most 100), in no particular order.
 export function getArticleItems(ids: number[]) {
-	const some = ids.slice(0, 100);
+	const some = ids.slice(0, ARTICLE_BATCH_SIZE);
 	if (some.length === 0) return [];
 	return (
 		getDb()

@@ -1,5 +1,5 @@
-import { expect, test } from 'vitest';
-import { listParams, listRows, listUrl, originalUrl, parseIds, parseListQuery, webUrl } from './articles.js';
+import { expect, test, vi } from 'vitest';
+import { ARTICLE_BATCH_SIZE, fetchArticlesById, listParams, listRows, listUrl, originalUrl, parseIds, parseListQuery, webUrl } from './articles.js';
 
 test('list query from the URL, with safe defaults', () => {
 	expect(parseListQuery(new URLSearchParams('status=done&q=+ai+&source=7'))).toEqual({ status: 'done', q: 'ai', source: 7 });
@@ -27,6 +27,23 @@ test('ids from a list: positive integers only, capped', () => {
 	expect(parseIds('3,1,,x,-2,1.5,7')).toEqual([3, 1, 7]);
 	expect(parseIds(null)).toEqual([]);
 	expect(parseIds('1,2,3', 2)).toEqual([1, 2]);
+});
+
+test('fetches all article ids in batches accepted by the API', async () => {
+	const ids = Array.from({ length: ARTICLE_BATCH_SIZE * 2 + 1 }, (_, index) => index + 1);
+	const signal = new AbortController().signal;
+	const fetch = vi.fn(async (path: string) => {
+		const url = new URL(path, 'https://metafeed.example');
+		return Response.json({ articles: parseIds(url.searchParams.get('ids')).map((id) => ({ id })) });
+	});
+	vi.stubGlobal('fetch', fetch);
+	try {
+		expect((await fetchArticlesById(ids, signal)).map(({ id }) => id)).toEqual(ids);
+		expect(fetch).toHaveBeenCalledTimes(3);
+		expect(fetch).toHaveBeenLastCalledWith(`/api/articles?ids=${ids.at(-1)}`, { signal });
+	} finally {
+		vi.unstubAllGlobals();
+	}
 });
 
 test('archived articles next to each other share one row', () => {

@@ -1,10 +1,12 @@
 import { describe, expect, test } from 'vitest';
 import { PAGE_SIZE, type ListQuery } from '../articles.js';
 import {
+	readySummaryIds,
 	getArticleDetails,
 	getArticleItem,
 	getArticleItems,
 	listArticles,
+	listReadySummaries,
 	markRead,
 	setStatus
 } from './articles.js';
@@ -66,6 +68,24 @@ test('pages continue after the last article, without gaps or repeats', () => {
 	const seen = [...first.articles, ...second.articles].map((x) => x.id);
 	expect(new Set(seen).size).toBe(ids.length);
 	expect(seen.sort()).toEqual([...ids].sort());
+});
+
+test('ready summaries cover every matching page in feed order', () => {
+	const source = addSource();
+	const summary = { tldr: 'Luna', points: [] };
+	const ids = Array.from({ length: PAGE_SIZE + 3 }, () => addArticle(source, { summary }));
+	addArticle(source, { title: 'Luna senza riassunto' });
+	addArticle(source, { summary: { tldr: 'Altro' } });
+	addArticle(addSource(), { summary });
+	const oldPublication = { status: 'done' as const, publishedAt: '2026-11-01T00:00:00.000Z', summary };
+	const recentArchive = addArticle(source, { ...oldPublication, archivedAt: '2026-12-05T00:00:00.000Z' });
+	const olderArchive = addArticle(source, { status: 'done', archivedAt: '2026-12-04T00:00:00.000Z', summary });
+	const query = { ...unread, source, q: 'Luna' };
+
+	expect(listArticles(query).hasMore).toBe(true);
+	expect(readySummaryIds(query).toSorted((a, b) => a - b)).toEqual([...ids].sort((a, b) => a - b));
+	expect(listReadySummaries(query).map((article) => article.id)).toEqual([...ids].reverse());
+	expect(listReadySummaries({ ...query, status: 'done' }).map((article) => article.id)).toEqual([recentArchive, olderArchive]);
 });
 
 test('status changes, and only for existing articles', () => {

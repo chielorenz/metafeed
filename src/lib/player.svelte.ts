@@ -14,101 +14,15 @@
 // not played yet and appends the new track there. Where the stream is not
 // supported (iPhone) the pieces play as WAV files in a row, and the next track
 // is prepared while the current one plays.
-import { sendRead } from './articles.js';
 import { AudioStream, streamSupported } from './audio-stream.js';
 import { playerLog } from './player-log.svelte.js';
+import { restorePlaylist, savePlaylist, type Track } from './player-track.js';
 import { forSpeech, speechPieces } from './speech.js';
 import { loadVoice, loadWavEncoder } from './voice.js';
 
 type Status = 'idle' | 'loading' | 'playing' | 'paused' | 'error';
 
-/** Something to read: the text is fetched only when its turn comes. */
-export type Track = {
-	/** Identifies it, e.g. the article page or the text itself. */
-	key: string;
-	title: string;
-	/** Page the text comes from. */
-	href: string;
-	/** The text; `signal` aborts when the player moves on before it arrives. */
-	text: (signal: AbortSignal) => Promise<string>;
-	/** When it starts playing (e.g. to mark the article read). */
-	onstart?: () => void;
-	/** What it reads, to keep it across reloads (without it, it is not kept). */
-	source?: TrackSource;
-};
-
-/** An article's summary, or a text as it is (the recap, an answer). */
-type TrackSource = { article: number } | { text: string };
-type SavedTrack = { key: string; title: string; href: string; source: TrackSource };
-
 const HISTORY = 30;
-
-// A summary still being written is asked for again this often, for this long.
-const SUMMARY_POLL_MS = 3000;
-const SUMMARY_WAIT_MS = 10 * 60_000;
-
-const wait = (ms: number, signal: AbortSignal) =>
-	new Promise<void>((resolve, reject) => {
-		const timer = setTimeout(resolve, ms);
-		signal.addEventListener('abort', () => (clearTimeout(timer), reject(signal.reason)), { once: true });
-	});
-
-/**
- * An article's summary as a track. Its key is the article page, wherever it
- * is played from (list or page), so it is the same track everywhere. The text
- * is fetched when its turn comes; one still being written (just asked for) is
- * waited for.
- */
-export function summaryTrack(
-	article: { id: number; title: string },
-	// Listening to the summary is reading the article.
-	onstart: () => void = () => sendRead(article.id)
-): Track {
-	const href = `/articles/${article.id}`;
-	return {
-		key: href,
-		title: article.title,
-		href,
-		source: { article: article.id },
-		text: async (signal) => {
-			const until = Date.now() + SUMMARY_WAIT_MS;
-			for (;;) {
-				const response = await fetch(`/api/articles/${article.id}`, { signal });
-				if (response.status === 202 && Date.now() < until) {
-					await wait(SUMMARY_POLL_MS, signal);
-					continue;
-				}
-				if (response.status === 404) throw new Error('Riassunto non disponibile');
-				if (!response.ok) throw new Error(`HTTP ${response.status}`);
-				return ((await response.json()) as { text: string }).text;
-			}
-		},
-		onstart
-	};
-}
-
-/** A text read as it is: the recap, an answer, the summary on its page. */
-export function textTrack(track: { key: string; title: string; href: string; text: string }): Track {
-	return { ...track, source: { text: track.text }, text: async () => track.text };
-}
-
-/** What to keep of the tracks: the ones that can be made again. */
-export function saveTracks(tracks: Track[]): SavedTrack[] {
-	return tracks.flatMap(({ key, title, href, source }) => (source ? [{ key, title, href, source }] : []));
-}
-
-/** The kept tracks made again; anything odd (an older format) is dropped. */
-export function restoreTracks(saved: unknown): Track[] {
-	if (!Array.isArray(saved)) return [];
-	return saved.flatMap((t: Partial<SavedTrack>) => {
-		if (typeof t?.title !== 'string' || typeof t.key !== 'string' || typeof t.href !== 'string') return [];
-		const source = t.source as Partial<{ article: unknown; text: unknown }> | undefined;
-		if (typeof source?.article === 'number') return [summaryTrack({ id: source.article, title: t.title })];
-		if (typeof source?.text === 'string') return [textTrack({ key: t.key, title: t.title, href: t.href, text: source.text })];
-		return [];
-	});
-}
-
 const STORAGE_KEY = 'metafeed.player';
 
 /**
@@ -236,6 +150,7 @@ class Player {
 	current = $state<Track | null>(null);
 	queue = $state<Track[]>([]);
 	history = $state<Track[]>([]);
+	#currentPosition = $state(0);
 
 	// Waiting for the current track's text (a summary may still be written).
 	#fetching = $state(false);
@@ -258,11 +173,7 @@ class Player {
 		// Kept at every change of what plays, of the queue and of the history.
 		$effect.root(() => {
 			$effect(() => {
-				const saved = {
-					current: saveTracks(this.current ? [this.current] : []),
-					queue: saveTracks(this.queue),
-					history: saveTracks(this.history)
-				};
+				const saved = savePlaylist(this.current, this.queue, this.#currentPosition, this.history);
 				try {
 					localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
 				} catch {
@@ -275,22 +186,22 @@ class Player {
 	// After a reload: the same tracks, stopped (▶ starts the current one again).
 	#restore() {
 		try {
-			const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}');
-			this.current = restoreTracks(saved.current)[0] ?? null;
-			this.queue = restoreTracks(saved.queue);
-			this.history = restoreTracks(saved.history).slice(-HISTORY);
+			const saved = restorePlaylist(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}'));
+			this.current = saved.current;
+			this.queue = saved.queue;
+			this.history = saved.history.slice(-HISTORY);
+			this.#currentPosition = saved.currentPosition;
 		} catch {
 			// Nothing kept, or unreadable: an empty player.
 		}
 		this.#updateSession();
 	}
 
-	get title() {
-		return this.current?.title ?? '';
-	}
-
-	get href() {
-		return this.current?.href ?? '';
+	/** Where the playing track sits among the pending tracks in the queue panel. */
+	get queueRows() {
+		if (!this.current) return this.queue;
+		const position = this.#currentPosition;
+		return [...this.queue.slice(0, position), this.current, ...this.queue.slice(position)];
 	}
 
 	/** Something is being read (or prepared, or paused). */
@@ -308,8 +219,9 @@ class Player {
 		return this.current?.key === key;
 	}
 
-	/** While loading: what it is waiting for (the text, then the voice, downloaded once). */
-	get loadingLabel() {
+	/** Shared loading and error text for the listening controls. */
+	get notice() {
+		if (this.status === 'error') return `Lettura non riuscita: ${this.error}`;
 		if (this.status !== 'loading') return '';
 		if (this.#fetching) return 'Preparo il testo…';
 		return this.progress === null ? 'Preparo la voce…' : `Scarico la voce… ${Math.round(this.progress * 100)}%`;
@@ -324,6 +236,9 @@ class Player {
 	/** Reads `track` now; what was playing goes to the history, the queue stays. */
 	start(track: Track) {
 		if (this.current && this.current.key !== track.key) this.#remember(this.current);
+		if (this.current?.key !== track.key) {
+			this.#currentPosition = Math.max(0, this.queue.findIndex((t) => t.key === track.key));
+		}
 		this.queue = this.queue.filter((t) => t.key !== track.key);
 		return this.#load(track);
 	}
@@ -341,6 +256,7 @@ class Player {
 		const [track, ...rest] = this.queue;
 		if (this.current) this.#remember(this.current);
 		this.queue = rest;
+		this.#currentPosition = 0;
 		if (track) void this.#load(track);
 		else this.#end();
 	}
@@ -353,7 +269,9 @@ class Player {
 			return;
 		}
 		this.history = this.history.slice(0, -1);
-		if (this.current) this.queue = [this.current, ...this.queue];
+		this.queue = this.queue.filter((t) => t.key !== track.key);
+		if (this.current && this.current.key !== track.key) this.queue = [this.current, ...this.queue];
+		this.#currentPosition = 0;
 		void this.#load(track);
 	}
 
@@ -381,6 +299,7 @@ class Player {
 		this.#upcoming?.cancel();
 		this.#upcoming = undefined;
 		this.current = null;
+		this.#currentPosition = 0;
 		this.status = 'idle';
 		this.#playbackState('none');
 	}
@@ -397,29 +316,55 @@ class Player {
 
 	/** Adds `track` at the end of the queue (nothing starts). */
 	enqueue(track: Track) {
-		if (this.current?.key === track.key || this.isQueued(track.key)) return;
-		this.queue = [...this.queue, track];
-		this.#updateSession();
-		this.#queueChanged();
+		this.enqueueAll([track]);
+	}
+
+	/** Appends the tracks in order, ignoring the current track and duplicates. */
+	enqueueAll(tracks: Track[]) {
+		const keys = new Set(this.queue.map((track) => track.key));
+		if (this.current) keys.add(this.current.key);
+		const added: Track[] = [];
+		for (const track of tracks) {
+			if (keys.has(track.key)) continue;
+			keys.add(track.key);
+			added.push(track);
+		}
+		if (added.length) {
+			this.queue = [...this.queue, ...added];
+			this.#updateSession();
+			this.#queueChanged();
+		}
+		return added.length;
 	}
 
 	dequeue(key: string) {
-		this.queue = this.queue.filter((t) => t.key !== key);
+		this.#removeQueued(key);
 		this.#updateSession();
 		this.#queueChanged();
 	}
 
-	/** Moves the track at `from` to `to` (indexes in the queue). */
+	/** Moves a pending track between positions in the queue panel. */
 	move(from: number, to: number) {
-		if (to < 0 || to >= this.queue.length || from === to) return;
-		const queue = [...this.queue];
-		const [track] = queue.splice(from, 1);
-		queue.splice(to, 0, track);
-		this.queue = queue;
+		const rows = [...this.queueRows];
+		if (!rows[from] || !rows[to] || from === to || this.isCurrent(rows[from].key)) return;
+		const [track] = rows.splice(from, 1);
+		rows.splice(to, 0, track);
+		if (this.current) {
+			this.#currentPosition = rows.findIndex((row) => row.key === this.current?.key);
+			rows.splice(this.#currentPosition, 1);
+		}
+		this.queue = rows;
 		this.#queueChanged();
 	}
 
 	// ---- inside
+
+	#removeQueued(key: string) {
+		const index = this.queue.findIndex((t) => t.key === key);
+		if (index === -1) return;
+		if (index < this.#currentPosition) this.#currentPosition--;
+		this.queue = this.queue.filter((t) => t.key !== key);
+	}
 
 	#remember(track: Track) {
 		this.history = [...this.history.filter((t) => t.key !== track.key), track].slice(-HISTORY);
@@ -550,7 +495,7 @@ class Player {
 				// Skipped, as a failed track is when more follow.
 				playerLog.add(`«${track.title}»: errore, saltato (${describe(error)})`);
 				this.#dropAhead();
-				this.queue = this.queue.filter((t) => t.key !== track.key);
+				this.#removeQueued(track.key);
 			})
 			.finally(() => {
 				this.#lookingAhead = false;
@@ -589,6 +534,7 @@ class Player {
 			this.#segments = [ahead];
 			this.current = ahead.track;
 			this.queue = this.queue.filter((t) => t.key !== ahead.track.key);
+			this.#currentPosition = 0;
 			this.#rendering = ahead.rendering;
 			ahead.track.onstart?.();
 			this.#updateSession();
@@ -601,6 +547,7 @@ class Player {
 			this.#rendering = undefined;
 			audio.pause();
 			this.current = null;
+			this.#currentPosition = 0;
 			this.status = 'idle';
 			this.#playbackState('none');
 			this.#updateSession();

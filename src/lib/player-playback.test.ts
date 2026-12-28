@@ -38,7 +38,8 @@ class FakeAudio extends EventTarget {
 vi.stubGlobal('Audio', FakeAudio);
 afterAll(() => vi.unstubAllGlobals());
 
-const { player, textTrack } = await import('./player.svelte.js');
+const { player } = await import('./player.svelte.js');
+const { textTrack } = await import('./player-track.js');
 
 // Two pieces: the first (at least 120 characters), then the rest.
 const long = `${'Prima frase abbastanza lunga da sola. '.repeat(4)}${'Seconda parte, lunga anche lei. '.repeat(4)}`;

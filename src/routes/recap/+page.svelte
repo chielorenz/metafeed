@@ -1,168 +1,173 @@
 <script lang="ts">
-	// The recap: what is still to read, in brief, to read or listen to, with the
-	// articles not to miss. It refreshes by itself at set times; ⟳ refreshes it
-	// now.
 	import { enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
-	import { originalUrl, sendRead } from '#lib/articles.js';
+	import { SvelteSet } from 'svelte/reactivity';
+	import ArticleCard from '#lib/ArticleCard.svelte';
+	import { postArticle, sendRead, type ArticleItem, type ListQuery } from '#lib/articles.js';
 	import { atTime } from '#lib/dates.js';
 	import Icon from '#lib/Icon.svelte';
-	import { count } from '#lib/text.js';
+	import { pollWhileVisible } from '#lib/poll.js';
 	import Speak from '#lib/Speak.svelte';
-	import { SvelteSet } from 'svelte/reactivity';
+	import { count } from '#lib/text.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 
 	let recap = $derived(data.recap);
+	let picks = $derived(recap?.picks ?? []);
 	let pending = $derived(recap?.status === 'pending');
+	let summariesPending = $derived(picks.some(({ article }) => article.summary_status === 'pending'));
+	let paragraphs = $derived((recap?.text ?? '').split(/\n\s*\n/).filter(Boolean));
+	let articleError = $state('');
+	const changing = new SvelteSet<number>();
+	const inbox: ListQuery = { status: 'inbox', q: null, source: null };
 
 	$effect(() => {
-		if (!pending) return;
-		const timer = setInterval(() => void invalidateAll(), 3000);
-		return () => clearInterval(timer);
+		if (pending || summariesPending) return pollWhileVisible(3000, () => invalidateAll());
 	});
 
-	let paragraphs = $derived((recap?.text ?? '').split(/\n\s*\n/).filter(Boolean));
-
-	let listenText = $derived(
-		recap?.speech ??
-			[
-				recap?.text ?? '',
-				recap?.picks.length ? 'Articoli da non perdere.' : '',
-				...(recap?.picks ?? []).map((p) => `${p.article.title}. ${p.reason}`)
-			].join('\n')
-	);
-
-	// Opened here: dimmed at once, as in the list.
-	const opened = new SvelteSet<number>();
-	function read(id: number) {
-		opened.add(id);
-		sendRead(id);
+	function replace(article: ArticleItem) {
+		picks = picks.map((pick) =>
+			pick.article.id === article.id
+				? { ...pick, article: { ...article, read_at: article.read_at ?? pick.article.read_at } }
+				: pick
+		);
 	}
 
-	const articles = (n: number) => count(n, 'articolo', 'articoli');
+	async function change(article: ArticleItem, action: Parameters<typeof postArticle>[1]) {
+		if (changing.has(article.id)) return;
+		changing.add(article.id);
+		articleError = '';
+		try {
+			replace(await postArticle(article.id, action));
+		} catch {
+			articleError = 'Modifica non riuscita, riprova.';
+		} finally {
+			changing.delete(article.id);
+		}
+	}
+
+	function read(article: ArticleItem) {
+		if (article.read_at) return;
+		replace({ ...article, read_at: new Date().toISOString() });
+		sendRead(article.id);
+	}
 </script>
 
 <svelte:head>
 	<title>Recap · Metafeed</title>
 </svelte:head>
 
-<h1 class="page-title">Recap</h1>
-
-{#if recap}
-	<!-- When it was written and on what on the left; listen, queue and
-	     refresh on the right. -->
+{#if !recap}
+	<p class="intro">Un riassunto degli articoli che hai ancora da leggere.</p>
+	<form method="POST" action="?/refresh" {@attach enhance()}>
+		<button class="primary">Prepara il recap</button>
+	</form>
+{:else if pending && !recap.text}
+	<p class="intro" role="status">Preparo il recap su {count(data.toRead, 'articolo', 'articoli')} da leggere…</p>
+	<div class="skeleton" aria-hidden="true">
+		{#each [100, 96, 98, 60, 97, 100, 88, 72] as width, i (i)}
+			<span class={{ paragraph: i === 4 }} style:width={`${width}%`}></span>
+		{/each}
+	</div>
+{:else}
 	<div class="tools">
-		<span class="when">
-			{#if pending}
-				Aggiorno il recap…
-			{:else if recap.generatedAt}
-				Aggiornato {atTime(recap.generatedAt)} su {articles(recap.covered)}
-			{/if}
-		</span>
 		{#if recap.text}
-			<Speak text={listenText} title="Recap" compact />
+			<Speak text={recap.text} title="Recap" prominent />
 		{/if}
 		<form method="POST" action="?/refresh" {@attach enhance()}>
-			<button class={['icon-button', { spinning: pending }]} disabled={pending} title="Aggiorna ora"
-				><Icon name="refresh" size={18} /></button
+			<button
+				class={['icon-button', { spinning: pending }]}
+				disabled={pending}
+				aria-label="Aggiorna il recap"
+				title="Aggiorna il recap"><Icon name="refresh" /></button
 			>
 		</form>
 	</div>
-{/if}
 
-{#if !recap}
-	<p class="intro">
-		Un riassunto di quello che hai ancora da leggere, con gli articoli da non perdere. Si aggiorna da solo
-		più volte al giorno.
-	</p>
-	<form method="POST" action="?/refresh" {@attach enhance()}>
-		<button>Preparalo ora</button>
-	</form>
-{:else if pending && !recap.text}
-	<!-- The first one, being written: the shape of what is coming. -->
-	<p class="intro">
-		Leggo {articles(data.toRead)} da leggere e scrivo il recap: di solito ci vuole meno di un minuto.
-	</p>
-	<div class="skeleton" aria-hidden="true">
-		{#each [100, 96, 98, 60] as width, i (i)}<span style:width="{width}%"></span>{/each}
-		<span class="gap"></span>
-		{#each [97, 100, 88, 72] as width, i (i)}<span style:width="{width}%"></span>{/each}
-	</div>
-{:else}
-	{#if recap.status === 'failed'}
-		<p class="error">Aggiornamento non riuscito: {recap.error}</p>
+	{#if pending}
+		<p class="status" role="status">Aggiorno il recap…</p>
+	{:else if recap.status === 'failed'}
+		<p class="error" role="alert">Aggiornamento non riuscito: {recap.error}</p>
 	{/if}
 
 	{#if recap.text}
-		<div class={['body', { stale: pending }]}>
-
-		<div class="text">
+		<article class="reading-text recap-text" aria-label="Testo del recap">
 			{#each paragraphs as paragraph, i (i)}
 				<p>{paragraph}</p>
 			{/each}
-		</div>
+			{#if recap.generatedAt}
+				<footer class="status"><time datetime={recap.generatedAt}>Aggiornato {atTime(recap.generatedAt)}</time></footer>
+			{/if}
+		</article>
 
-		{#if recap.picks.length}
-			<h2 class="label">Da non perdere</h2>
-			<ul>
-				{#each recap.picks as { article, reason } (article.id)}
-					<li class={{ read: article.read_at || opened.has(article.id) }}>
-						<div class="meta">
-							<span class="source">{article.source}</span>
-							{#if article.comments_url}
-								<a
-									class="icon-button"
-									href={article.comments_url}
-									target="_blank"
-									rel="noopener noreferrer"
-									title="Discussione"
-									onclick={() => read(article.id)}><Icon name="comment" size={16} /></a
-								>
-							{/if}
-							<a class="icon-button" href="/articles/{article.id}" title="Riassunto e domande"
-								><Icon name="sparkle" size={16} /></a
-							>
-						</div>
-						<a
-							class="title"
-							href={originalUrl(article) ?? `/articles/${article.id}`}
-							target="_blank"
-							rel="noopener noreferrer"
-							onclick={() => read(article.id)}>{article.title}</a
-						>
-						<p class="reason">{reason}</p>
-					</li>
-				{/each}
-			</ul>
+		{#if picks.length}
+			<section class="picks" aria-labelledby="picks-title">
+				<h2 id="picks-title">Da non perdere</h2>
+				{#if articleError}
+					<p class="error" role="alert">{articleError}</p>
+				{/if}
+				<ul class="article-list">
+					{#each picks as { article, reason } (article.id)}
+						<li>
+							<ArticleCard
+								{article}
+								{reason}
+								query={inbox}
+								shortcuts={false}
+								onread={() => read(article)}
+								onarchive={() => change(article, { status: article.status === 'done' ? 'inbox' : 'done' })}
+								onsummary={() => !article.summary_status && change(article, { summary: true })}
+							/>
+						</li>
+					{/each}
+				</ul>
+			</section>
 		{/if}
-		</div>
 	{/if}
 {/if}
 
 <style>
 	.tools {
 		display: flex;
-		gap: 0.15rem;
+		flex-wrap: wrap;
 		align-items: center;
-		margin: 0.75rem var(--edge) 0.75rem 0;
+		gap: 0.4rem;
+		margin: 0.25rem 0 1.25rem;
 	}
 
-	.when {
-		overflow: hidden;
-		flex: 1;
-		margin-right: 0.5rem;
-		color: var(--muted);
-		font-size: 0.85rem;
-		white-space: nowrap;
-		text-overflow: ellipsis;
+	.tools form {
+		margin-inline-start: auto;
 	}
-
 
 	.intro {
 		margin: 0 0 1.25rem;
 		color: var(--muted);
+	}
+
+	.status {
+		color: var(--muted);
+		font-size: 0.8rem;
+	}
+
+	.recap-text {
+		max-width: 64ch;
+	}
+
+	.recap-text footer {
+		margin-top: 1.15rem;
+	}
+
+	.picks {
+		margin-top: 2rem;
+		padding-top: 1.15rem;
+		border-top: 1px solid var(--border);
+	}
+
+	.picks h2 {
+		margin: 0 0 0.25rem;
+		font-size: 1.15rem;
+		font-weight: 600;
 	}
 
 	.skeleton {
@@ -178,9 +183,8 @@
 		animation: breathe 1.4s ease-in-out infinite alternate;
 	}
 
-	.skeleton .gap {
-		height: 0.4rem;
-		background: none;
+	.skeleton span.paragraph {
+		margin-top: 0.4rem;
 	}
 
 	@keyframes breathe {
@@ -189,61 +193,9 @@
 		}
 	}
 
-	/* The old version while the new one is written. */
-	.body {
-		transition: opacity 0.2s;
-	}
-
-	.body.stale {
-		opacity: 0.55;
-	}
-
-	.text {
-		margin: 1rem 0 2rem;
-		font-size: 1.05rem;
-		line-height: 1.6;
-	}
-
-	ul {
-		margin: 0.5rem 0 1.5rem;
-		padding: 0;
-		list-style: none;
-	}
-
-	li {
-		padding: 0.6rem 0 0.8rem;
-		border-bottom: 1px solid var(--border);
-	}
-
-	li.read {
-		opacity: 0.5;
-	}
-
-	.meta {
-		display: flex;
-		gap: 0.1rem;
-		align-items: center;
-		margin-right: var(--edge);
-		color: var(--muted);
-		font-size: 0.85rem;
-	}
-
-	.source {
-		flex: 1;
-		font-weight: 500;
-	}
-
-	.title {
-		display: block;
-		color: var(--fg);
-		font-weight: 600;
-		line-height: 1.35;
-		text-decoration: none;
-	}
-
-	.reason {
-		margin: 0.25rem 0 0;
-		color: var(--muted);
-		font-size: 0.92rem;
+	@media (prefers-reduced-motion: reduce) {
+		.skeleton span {
+			animation: none;
+		}
 	}
 </style>
