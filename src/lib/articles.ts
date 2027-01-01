@@ -1,8 +1,11 @@
 // Types and helpers shared by server and browser.
 
-// In the list or archived ("done"). Reading is separate: see read_at.
-export const STATUSES = ['inbox', 'done'] as const;
+// Status commands. Queue membership is stored independently of the inbox and archive.
+export const STATUSES = ['inbox', 'queue', 'done'] as const;
 export type Status = (typeof STATUSES)[number];
+
+// The lists paged by date: the feed and the archive (the queue is its own page).
+export type List = Exclude<Status, 'queue'>;
 
 export type ArticleItem = {
 	id: number;
@@ -14,9 +17,8 @@ export type ArticleItem = {
 	// Start of the feed text, as plain text ('' when the feed has none).
 	excerpt: string;
 	published_at: string;
-	status: Status;
-	// When it was opened (link, summary page, summary listened to): it stays
-	// in the list, dimmed, until archived.
+	status: List;
+	// When the original, discussion or summary page was opened.
 	read_at: string | null;
 	// When it was archived (status 'done'): the archive's order.
 	archived_at: string | null;
@@ -26,18 +28,31 @@ export type ArticleItem = {
 };
 
 export type ListQuery = {
-	status: Status;
+	// Which list (the URL's `status`).
+	status: List;
 	// Words searched in title, feed text and summary.
 	q: string | null;
 	source: number | null;
+	readyOnly?: boolean;
 };
 
 export type ReadySummary = Pick<ArticleItem, 'id' | 'title'>;
 
+/** The recap (there is at most one), as the queue shows it. */
+export type QueueRecap = { generatedAt: string | null; seenAt: string | null };
+
+/**
+ * A row of the listening queue, in the user's order: an article's summary or
+ * the recap. `key` is its page, which is also its key in the player.
+ */
+export type QueueEntry = { key: string; article: ArticleItem } | { key: string; recap: QueueRecap };
+
+export const RECAP_HREF = '/recap';
+
 export const PAGE_SIZE = 30;
 export const ARTICLE_BATCH_SIZE = 100;
 
-type ArticleChange = { status: Status } | { read: true } | { summary: true };
+type ArticleChange = { status: Status } | { read: true };
 
 export const articleHref = (id: number) => `/articles/${id}`;
 
@@ -75,6 +90,11 @@ export function sendRead(id: number) {
 	postArticle(id, { read: true }, { keepalive: true }).catch(() => {});
 }
 
+export async function postRecapRead() {
+	const response = await fetch('/api/recap', { method: 'POST', keepalive: true });
+	if (!response.ok) throw new Error(`HTTP ${response.status}`);
+}
+
 type Links = Pick<ArticleItem, 'url' | 'comments_url'>;
 
 // What the "o" shortcut opens: the discussion when the feed has one (from
@@ -105,7 +125,8 @@ export function parseListQuery(params: URLSearchParams): ListQuery {
 	return {
 		status: params.get('status') === 'done' ? 'done' : 'inbox',
 		q: params.get('q')?.trim().slice(0, 200) || null,
-		source: id('source')
+		source: id('source'),
+		...(params.get('status') !== 'done' && params.get('summary') === 'ready' ? { readyOnly: true } : {})
 	};
 }
 
@@ -115,6 +136,7 @@ export function listParams(query: ListQuery) {
 	if (query.status !== 'inbox') params.set('status', query.status);
 	if (query.q) params.set('q', query.q);
 	if (query.source) params.set('source', String(query.source));
+	if (query.status === 'inbox' && query.readyOnly) params.set('summary', 'ready');
 	return params;
 }
 
@@ -126,8 +148,9 @@ export function listUrl(query: ListQuery, changes: Partial<ListQuery> = {}) {
 
 /**
  * The list as rows: each article in its own, except the ones moved out of the
- * list (archived) next to each other, which share one: archiving one after the
- * other keeps a single "N archived" row, so the next card does not move down.
+ * list (archived, queued) next to each other, which share one: archiving one
+ * after the other keeps a single "N archived" row, so the next card does not
+ * move down.
  */
 export function listRows<T>(items: T[], isMoved: (item: T) => boolean) {
 	const rows: { start: number; items: T[]; moved: boolean }[] = [];

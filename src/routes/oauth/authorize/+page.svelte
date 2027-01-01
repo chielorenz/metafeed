@@ -45,13 +45,13 @@
 
 	h1 {
 		margin: 1rem 0 0.75rem;
-		font-size: 1.5rem;
+		font-size: var(--text-xl);
 		font-weight: 500;
 		line-height: 1.3;
 	}
 
 	h1 strong {
-		font-weight: 650;
+		font-weight: 600;
 	}
 
 	.muted,
@@ -61,7 +61,7 @@
 
 	.host {
 		color: var(--muted);
-		font-size: 0.85rem;
+		font-size: var(--text-xs);
 	}
 
 	.buttons {
@@ -69,9 +69,5 @@
 		grid-template-columns: 1fr 1fr;
 		gap: 0.6rem;
 		margin-top: 1.5rem;
-	}
-
-	.buttons button {
-		padding: 0.85rem;
 	}
 </style>

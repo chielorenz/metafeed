@@ -171,14 +171,9 @@
 
 <style>
 	/* Sections one under the other, divided by a line. */
-	section {
-		margin-top: 0.75rem;
-	}
-
 	section + section {
 		margin-top: 1.5rem;
 		padding-top: 1.5rem;
-		border-top: 1px solid var(--border);
 	}
 
 	/* Title on the left, tools on the right, the height of a button. An icon
@@ -198,15 +193,15 @@
 
 	.head h2 {
 		margin: 0;
-		font-size: 1.125rem;
-		font-weight: 650;
-		letter-spacing: -0.015em;
+		font-size: var(--text-lg);
+		font-weight: 600;
+		letter-spacing: -0.01em;
 	}
 
 	.hint {
 		margin: 0 0 0.75rem;
 		color: var(--muted);
-		font-size: 0.85rem;
+		font-size: var(--text-xs);
 	}
 
 	.local-address {
@@ -231,14 +226,14 @@
 		padding: 0.45rem 0.75rem;
 		border-radius: 8px;
 		background: var(--surface);
-		font-size: 0.85rem;
+		font-size: var(--text-xs);
 		white-space: nowrap;
 	}
 
 	.error {
 		margin: 0.5rem 0 0;
 		color: var(--danger);
-		font-size: 0.85rem;
+		font-size: var(--text-xs);
 	}
 
 	ul {
@@ -283,7 +278,7 @@
 
 	.details {
 		color: var(--muted);
-		font-size: 0.85rem;
+		font-size: var(--text-xs);
 	}
 
 	.info .error {

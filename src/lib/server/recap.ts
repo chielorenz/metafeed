@@ -1,6 +1,3 @@
-// The recap: one, always the current one. A summary of what is still to read
-// (in the list, never opened, arrived in the last 48 hours), refreshed at set
-// times when new articles arrived, or by hand.
 import { localDate } from '../dates.js';
 import { getArticleItems } from './articles.js';
 import { plainText } from './feeds/parse.js';
@@ -12,7 +9,6 @@ import { m } from '#lib/i18n/index.js';
 type Pick = { id: number; reason: string };
 
 const MAX_ARTICLES = 200;
-const WINDOW_HOURS = 48;
 
 const system = () => `You write the recap of a personal news reader, in ${m.name}.
 You get the articles the user has not read yet (title, source, excerpt).
@@ -27,10 +23,10 @@ Answer only with JSON, with no text before or after:
 
 type Row = { id: number; title: string; source: string; text: string | null };
 
-// What is still to read: in the list, never opened, recent.
+// What is still to read: active articles that have never been opened.
 const TO_READ = `FROM articles a
 	JOIN sources s ON s.id = a.source_id
-	WHERE a.status = 'inbox' AND a.read_at IS NULL AND a.created_at >= datetime('now', '-${WINDOW_HOURS} hours')
+	WHERE a.status = 'inbox' AND a.read_at IS NULL
 	ORDER BY a.id DESC
 	LIMIT ${MAX_ARTICLES}`;
 
@@ -40,12 +36,9 @@ function toRead() {
 		.all() as Row[];
 }
 
-// The same, ids only: for the checks, without reading the texts.
-function toReadIds() {
-	return (getDb().prepare(`SELECT a.id ${TO_READ}`).all() as { id: number }[]).map((r) => r.id);
-}
-
 type RecapRow = {
+	id: number;
+	seen_at: string | null;
 	status: 'pending' | 'done' | 'failed';
 	text: string | null;
 	picks: string | null;
@@ -55,11 +48,10 @@ type RecapRow = {
 	generated_at: string | null;
 };
 
+// There is at most one recap (one row).
 function row() {
-	return getDb().prepare('SELECT * FROM recap WHERE id = 1').get() as RecapRow | undefined;
+	return getDb().prepare('SELECT * FROM recap ORDER BY id DESC LIMIT 1').get() as RecapRow | undefined;
 }
-
-const ids = (json: string | null) => (json ? (JSON.parse(json) as number[]) : []);
 
 function validPicks(value: unknown, allowed?: Set<number>): Pick[] {
 	const unique = new Map<number, Pick>();
@@ -72,30 +64,31 @@ function validPicks(value: unknown, allowed?: Set<number>): Pick[] {
 	return [...unique.values()];
 }
 
-/** Asks for a new version; the current one stays visible meanwhile. */
-export function requestRecap() {
-	getDb()
-		.prepare(
-			`INSERT INTO recap (id, status) VALUES (1, 'pending')
-			ON CONFLICT (id) DO UPDATE SET status = 'pending', error = NULL,
-				updated_at = ${NOW}`
-		)
-		.run();
-	enqueue('recap', {}, true);
+/**
+ * Rewrites the recap (or writes the first one). Until the new text is ready
+ * the previous one stays, also in the queue. A scheduled slot (`slot`) does it
+ * only once, even after a restart; a manual refresh keeps the last slot.
+ */
+export function requestRecap(slot: string | null = null) {
+	const db = getDb();
+	const changed = db.prepare(
+		`INSERT INTO recap (status, slot) SELECT 'pending', ? WHERE NOT EXISTS (SELECT 1 FROM recap)`
+	).run(slot).changes || db.prepare(
+		`UPDATE recap SET status = 'pending', error = NULL, slot = coalesce(?1, slot), updated_at = ${NOW}
+		WHERE status != 'pending' AND (?1 IS NULL OR slot IS NOT ?1)`
+	).run(slot).changes;
+	if (changed) enqueue('recap', {}, true);
 }
 
 function save(text: string, picks: Pick[], articles: number[]) {
-	getDb()
-		.prepare(
-			`UPDATE recap SET status = 'done', text = ?, picks = ?, articles = ?, error = NULL,
-				generated_at = ${NOW},
-				updated_at = ${NOW}
-			WHERE id = 1`
-		)
-		.run(text, JSON.stringify(picks), JSON.stringify(articles));
+	getDb().prepare(
+		`UPDATE recap SET status = 'done', text = ?, picks = ?, articles = ?, error = NULL, seen_at = NULL,
+			generated_at = ${NOW}, updated_at = ${NOW} WHERE status = 'pending'`
+	).run(text, JSON.stringify(picks), JSON.stringify(articles));
 }
 
 async function generate() {
+	if (row()?.status !== 'pending') return;
 	const articles = toRead();
 	if (articles.length === 0) {
 		save(m.recap.empty, [], []);
@@ -122,31 +115,27 @@ async function generate() {
 
 export function setupRecap() {
 	registerJob('recap', generate, (_payload, message) => {
-		getDb().prepare(`UPDATE recap SET status = 'failed', error = ? WHERE id = 1`).run(message);
+		getDb().prepare("UPDATE recap SET status = 'failed', error = ? WHERE status = 'pending'").run(message);
 	});
+	if (row()?.status === 'pending') enqueue('recap', {}, true);
 }
 
-/**
- * Called every minute: at each of `times` (HH:MM, local) the recap is
- * refreshed, if articles to read arrived that it does not cover yet.
- */
+/** Called every minute. A slot refreshes the recap only once, even after restart. */
 export function scheduleRecap(times: string[], now = new Date()) {
 	const time = now.toTimeString().slice(0, 5);
 	const due = times.filter((t) => t <= time).sort().at(-1);
-	if (!due) return;
-	const slot = `${localDate(now)} ${due}`;
-	const recap = row();
-	if (recap?.slot === slot) return;
-
-	const covered = new Set(ids(recap?.articles ?? null));
-	const fresh = toReadIds().some((id) => !covered.has(id));
-	if (fresh && recap?.status !== 'pending') requestRecap();
-	if (fresh || recap) getDb().prepare('UPDATE recap SET slot = ? WHERE id = 1').run(slot);
+	if (due) requestRecap(`${localDate(now)} ${due}`);
 }
 
 /** How many articles a recap written now would cover. */
 export function countToRead() {
-	return toReadIds().length;
+	return (getDb().prepare(`SELECT count(*) AS total FROM (SELECT a.id ${TO_READ})`).get() as { total: number }).total;
+}
+
+export function setRecapSeen(seen: boolean) {
+	return getDb().prepare(
+		`UPDATE recap SET seen_at = CASE WHEN ? THEN coalesce(seen_at, ${NOW}) END WHERE text IS NOT NULL`
+	).run(Number(seen)).changes > 0;
 }
 
 /** The recap with its picks, or null before the first one. */
@@ -161,6 +150,7 @@ export function getRecap() {
 		return article ? [{ reason, article }] : [];
 	});
 	return {
+		seen: recap.seen_at !== null,
 		status: recap.status,
 		text: recap.text,
 		error: recap.error,

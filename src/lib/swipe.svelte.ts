@@ -3,7 +3,7 @@
 // that side. An action that takes the row away (archive, remove) first lets it
 // slide out, quickly, then acts; the others act at once and the row springs
 // back. Mostly vertical moves are left to the scroll. Used by the list cards
-// and the rows of the listening queue.
+// and the recap's row in the summaries.
 
 type Options = {
 	/** How far (px) the swipe must go to act. */
@@ -30,13 +30,18 @@ export class Swipe {
 	/** Sliding out, the action follows. */
 	leaving = $state(false);
 
-	#options: Options;
+	#getOptions: () => Options;
 	#start: { x: number; y: number; id: number } | null = null;
 	#suppressClick = false;
 	#width = 0;
 
-	constructor(options: Options) {
-		this.#options = options;
+	/** `options` can be a function, read at every move (e.g. from props). */
+	constructor(options: Options | (() => Options)) {
+		this.#getOptions = typeof options === 'function' ? options : () => options;
+	}
+
+	get #options() {
+		return this.#getOptions();
 	}
 
 	/** Released now, it would act. */

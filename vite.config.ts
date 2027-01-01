@@ -2,7 +2,7 @@ import adapter from '@sveltejs/adapter-node';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vitest/config';
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
 	plugins: [
 		sveltekit({
 			compilerOptions: {
@@ -14,7 +14,9 @@ export default defineConfig({
 			adapter: adapter(),
 			// The origin check is done in hooks.server.ts, which lets the OAuth
 			// token endpoint receive server-to-server form posts.
-			csrf: { trustedOrigins: ['*'] }
+			csrf: { trustedOrigins: ['*'] },
+			// Vitest and the dev server load different .env files.
+			...(mode === 'test' ? { outDir: '.svelte-kit/test' } : {})
 		})
 	],
 	// phonon-tts finds its worker and wasm files next to its modules: don't pre-bundle it.
@@ -24,4 +26,4 @@ export default defineConfig({
 	// Values come from .env.test; each test file gets its own in-memory
 	// database (modules are isolated per file).
 	test: { include: ['src/**/*.test.ts'], setupFiles: ['src/test-setup.ts'] }
-});
+}));

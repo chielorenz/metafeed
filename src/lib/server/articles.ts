@@ -1,4 +1,4 @@
-import { ARTICLE_BATCH_SIZE, PAGE_SIZE, type ArticleItem, type ListQuery, type ReadySummary, type Status } from '../articles.js';
+import { ARTICLE_BATCH_SIZE, PAGE_SIZE, type ArticleItem, type ListQuery, type List } from '../articles.js';
 import { getDb, NOW, placeholders } from './db.js';
 import { plainText } from './feeds/parse.js';
 import type { Summary } from './summarize.js';
@@ -26,10 +26,10 @@ export function searchCondition(words: string) {
 }
 
 // WHERE conditions of a list (articles aliased `a`).
-function filters(query: ListQuery, readyOnly = false) {
+function filters(query: ListQuery) {
 	const where = ['a.status = ?'];
+	if (query.status === 'inbox' && query.readyOnly) where.push("a.summary_status = 'done'");
 	const params: (string | number)[] = [query.status];
-	if (readyOnly) where.push("a.summary_status = 'done'");
 	if (query.q) {
 		// Case-insensitive for ASCII letters.
 		const search = searchCondition(query.q);
@@ -60,6 +60,10 @@ const toItem = ({ content, ...row }: Row): ArticleItem => ({ ...row, excerpt: fe
 
 const sortKey = (query: ListQuery) => (query.status === 'done' ? 'a.archived_at' : 'a.published_at');
 
+export function countFeedArticles() {
+	return (getDb().prepare("SELECT count(*) AS total FROM articles WHERE status = 'inbox'").get() as { total: number }).total;
+}
+
 // Newest first: the list by publication, the archive by when it was archived
 // (one archived by mistake is at the top). `before` continues after the
 // previous page; `next` is where this one ends.
@@ -89,23 +93,6 @@ export function listArticles(query: ListQuery, before?: Cursor) {
 	};
 }
 
-export function readySummaryIds(query: ListQuery) {
-	const { where, params } = filters(query, true);
-	return (
-		getDb()
-			.prepare(`SELECT a.id FROM articles a WHERE ${where.join(' AND ')}`)
-			.all(...params) as { id: number }[]
-	).map((row) => row.id);
-}
-
-export function listReadySummaries(query: ListQuery): ReadySummary[] {
-	const { where, params } = filters(query, true);
-	return getDb()
-		.prepare(`SELECT a.id, a.title FROM articles a WHERE ${where.join(' AND ')}
-			ORDER BY ${sortKey(query)} DESC, a.id DESC`)
-		.all(...params) as ReadySummary[];
-}
-
 // Several articles by id (at most 100), in no particular order.
 export function getArticleItems(ids: number[]) {
 	const some = ids.slice(0, ARTICLE_BATCH_SIZE);
@@ -122,19 +109,27 @@ export function getArticleItem(id: number) {
 	return row ? toItem(row) : null;
 }
 
-export function setStatus(id: number, status: Status) {
-	return (
-		getDb()
-			.prepare(
-				`UPDATE articles SET status = ?,
-					archived_at = CASE WHEN ? = 'done' THEN ${NOW} END
-				WHERE id = ?`
-			)
-			.run(status, status, id).changes > 0
-	);
+/** The place after the last one in the queue (articles and recap together). */
+export const NEXT_QUEUE_POSITION = `(max(
+	coalesce((SELECT max(queue_position) FROM articles WHERE status = 'inbox'), 0),
+	coalesce((SELECT max(queue_position) FROM recap), 0)
+) + 1)`;
+
+/** Archives or restores an article. A restored summary returns to the end of the queue. */
+export function setStatus(id: number, status: List) {
+	return getDb().prepare(
+		`UPDATE articles SET
+			queue_position = CASE
+				WHEN ?1 = 'done' THEN NULL
+				WHEN status = 'done' AND summary_status = 'done' AND summary IS NOT NULL THEN ${NEXT_QUEUE_POSITION}
+				ELSE queue_position END,
+			archived_at = CASE WHEN ?1 = 'done' THEN coalesce(archived_at, ${NOW}) END,
+			status = ?1
+		WHERE id = ?2`
+	).run(status, id).changes > 0;
 }
 
-// The first time counts: opening it again does not change read_at.
+// Opening an article: the first time counts.
 export function markRead(id: number) {
 	return (
 		getDb()

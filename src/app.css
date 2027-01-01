@@ -11,16 +11,29 @@
 	--border: light-dark(#dddbe3, #3a3942);
 	--accent: light-dark(#603db5, #bba4ed);
 	--accent-soft: light-dark(#f5f2fc, #211635);
+	/* Neutral grey behind a ghost or icon button on hover or when selected
+	   (like shadcn's ghost): it reads on both themes, unlike --accent-soft. */
+	--hover: light-dark(#ececf0, #2e2e36);
 	--on-accent: light-dark(#fff, #18181d);
 	--danger: light-dark(#c62828, #ef7070);
 	/* Background of a done action (the swipe to archive); text: --on-accent. */
 	--success: light-dark(#2e7d4f, #6cc495);
+	/* Type scale: every font size in the app is one of these. */
+	--text-2xs: 0.75rem; /* badges, counts, tab bar */
+	--text-xs: 0.8125rem; /* meta (source · time), notes, status, small errors */
+	--text-sm: 0.875rem; /* controls (buttons, nav, tabs), secondary lines, tables */
+	--text-base: 1rem; /* body text, fields */
+	--text-reading: 1.0625rem; /* text to read: summary, recap */
+	--text-lg: 1.125rem; /* section headings, card and panel titles */
+	--text-xl: 1.375rem; /* page titles */
+	--text-2xl: clamp(1.5rem, 4.5vw, 1.75rem); /* the article's title, the login */
 	--content-width: 720px;
 	--content-inset: 1.25rem;
 	/* Space taken by the bottom tab bar on mobile; on desktop (from 900px)
 	   the sections are in the header. */
 	--tabbar: calc(52px + env(safe-area-inset-bottom));
-	/* Icon buttons are 36px around an 18px icon. At the start or end of a row
+	/* Icon buttons are 36px around a 20px icon (Icon's size), everywhere: the same height as
+	   a text button or a field. At the start or end of a row
 	   they reach out by this much, so the icon lines up with the text edge. */
 	--edge: -0.5rem;
 	font-family: Inter, system-ui, -apple-system, sans-serif;
@@ -57,11 +70,8 @@ a {
 	color: var(--accent);
 }
 
-input,
-textarea,
-select,
-button,
-.button {
+/* No weight (:where): any other rule changes it. */
+:where(input, textarea, select, button, .button) {
 	font: inherit;
 	padding: 0.5rem 0.85rem;
 	border: 1px solid var(--border);
@@ -79,10 +89,17 @@ select {
 		no-repeat right 0.75rem center;
 }
 
+/* Buttons, all 36px high (2.25rem), radius 8px, --text-sm, weight 500:
+   - plain <button> or .button (a link): bordered, grey background on hover;
+   - .primary: filled with the accent;
+   - .ghost: icon and words, no border, grey background on hover or when selected;
+   - .icon-button: the icon-only ghost, 36×36 around a 20px icon;
+   - .link: words in the accent inside a sentence ("Undo").
+   Disabled: half opacity. */
 button,
 .button {
 	cursor: pointer;
-	font-size: 0.9rem;
+	font-size: var(--text-sm);
 	font-weight: 500;
 }
 
@@ -93,6 +110,14 @@ button,
 	align-items: center;
 	color: var(--fg);
 	text-decoration: none;
+}
+
+/* No weight (:where), so any button with a look of its own (.primary,
+   .icon-button, one reset to plain text) keeps it. */
+@media (hover: hover) {
+	:where(button:hover:not(:disabled), .button:hover) {
+		background: var(--hover);
+	}
 }
 
 /* One height for controls side by side (field and button, buttons in a row):
@@ -121,8 +146,8 @@ button:disabled {
 	display: flex;
 	justify-content: center;
 	align-items: center;
-	gap: 0.5rem;
-	padding: 0.85rem 1rem;
+	gap: 0.4rem;
+	padding: 0.3rem 0.85rem;
 	border: none;
 	border-radius: 8px;
 	background: var(--accent);
@@ -131,14 +156,10 @@ button:disabled {
 	text-decoration: none;
 }
 
-/* Small uppercase section label: "IN BREVE", "FONTI". */
-.label {
-	margin: 0;
-	font-size: 0.72rem;
-	font-weight: 600;
-	letter-spacing: 0.08em;
-	text-transform: uppercase;
-	color: var(--muted);
+@media (hover: hover) {
+	.primary:hover:not(:disabled) {
+		background: color-mix(in srgb, var(--accent) 85%, var(--on-accent));
+	}
 }
 
 .icon-button {
@@ -154,24 +175,33 @@ button:disabled {
 	border-radius: 8px;
 	background: transparent;
 	color: var(--icon-color, var(--muted));
+	/* Set here too: an icon button can be a link, which has no button font. */
+	font-size: var(--text-sm);
+	font-weight: 500;
+	text-decoration: none;
 }
 
 .icon-button > svg {
 	display: block;
-	inline-size: 1.25rem;
-	block-size: 1.25rem;
-	stroke-width: 1.9;
 }
 
+/* A state, not a selection: at work (a summary being written, ⟳ turning),
+   playing, just copied. */
 .icon-button.on,
-.icon-button[aria-current='page'],
-.icon-button[aria-pressed='true'],
 .icon-button.spinning {
 	--icon-color: var(--accent);
 }
 
+/* Selected looks exactly like hovered, on every ghost and icon button: the
+   grey background, the icon in the text color. Selected is the page you are
+   on (Settings), a panel it keeps open (filters, the queue), a toggle that is
+   on (archived, in the queue, read). */
+.icon-button:is([aria-current='page'], [aria-expanded='true'], [aria-pressed='true']) {
+	--icon-color: var(--fg);
+	background: var(--hover);
+}
+
 .icon-button.primary {
-	--icon-button-size: 2.5rem;
 	--icon-color: var(--on-accent);
 	--icon-hover-color: var(--on-accent);
 	--icon-hover-background: color-mix(in srgb, var(--accent) 85%, var(--on-accent));
@@ -185,22 +215,16 @@ button:disabled {
 
 @media (hover: hover) {
 	.icon-button:hover:not(:disabled) {
-		background: var(--icon-hover-background, color-mix(in srgb, var(--accent) 15%, transparent));
-		color: var(--icon-hover-color, var(--accent));
+		background: var(--icon-hover-background, var(--hover));
+		/* A grey icon turns dark; one in a color (on, danger) keeps it. */
+		color: var(--icon-hover-color, var(--icon-color, var(--fg)));
 	}
-}
-
-/* Smaller buttons in the voice log. */
-button.small {
-	min-height: 0;
-	padding: 0.3rem 0.7rem;
-	font-size: 0.85rem;
 }
 
 /* Page heading (Statistics). */
 .page-title {
-	margin: 1.25rem 0 0.75rem;
-	font-size: 1.6rem;
+	margin: 0 0 1rem;
+	font-size: var(--text-xl);
 	font-weight: 600;
 	letter-spacing: -0.02em;
 }
@@ -228,7 +252,13 @@ button.link {
 	background: none;
 	color: var(--accent);
 	font: inherit;
-	font-weight: 500;
+	font-weight: 600;
+}
+
+@media (hover: hover) {
+	button.link:hover:not(:disabled) {
+		text-decoration: underline;
+	}
 }
 
 /* Something in progress (summary being written, recap being refreshed). */
@@ -254,8 +284,9 @@ button.link {
 	}
 }
 
-/* Quiet action: icon and words, no border or background, grey; accent when
-   on (e.g. "In ascolto", "In coda"). The icon-only version is .icon-button.on. */
+/* Quiet action: icon and words, no border or background, grey. Hovered or
+   selected (.on, aria-current, aria-pressed): the grey background and the
+   text color, the same for both. The icon-only version is .icon-button. */
 .ghost {
 	display: inline-flex;
 	gap: 0.4rem;
@@ -265,20 +296,23 @@ button.link {
 	border: none;
 	border-radius: 8px;
 	color: var(--muted);
-	font-size: 0.88rem;
+	font-size: var(--text-sm);
 	font-weight: 500;
 	text-decoration: none;
 }
 
 @media (hover: hover) {
 	.ghost:hover:not(:disabled) {
-		background: var(--surface);
+		background: var(--hover);
 		color: var(--fg);
 	}
 }
 
-.ghost.on {
-	color: var(--accent);
+.ghost.on,
+.ghost[aria-current='page'],
+.ghost[aria-pressed='true'] {
+	background: var(--hover);
+	color: var(--fg);
 }
 
 /* Full-width cards in the feed and recap. */
@@ -293,7 +327,7 @@ button.link {
 }
 
 .reading-text {
-	font-size: 1.05rem;
+	font-size: var(--text-reading);
 	line-height: 1.65;
 	overflow-wrap: anywhere;
 }

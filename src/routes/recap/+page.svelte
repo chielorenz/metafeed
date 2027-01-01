@@ -5,10 +5,12 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import ArticleCard from '#lib/ArticleCard.svelte';
 	import FoxLoader from '#lib/FoxLoader.svelte';
-	import { postArticle, sendRead, type ArticleItem, type ListQuery } from '#lib/articles.js';
+	import { postArticle, sendRead, type ArticleItem, type ListQuery, type Status } from '#lib/articles.js';
 	import { atTime } from '#lib/dates.js';
 	import Icon from '#lib/Icon.svelte';
+	import { recapTrack } from '#lib/player-track.js';
 	import { pollWhileVisible } from '#lib/poll.js';
+	import { queue } from '#lib/queue.svelte.js';
 	import Speak from '#lib/Speak.svelte';
 	import type { PageProps } from './$types';
 
@@ -24,28 +26,14 @@
 	const inbox: ListQuery = { status: 'inbox', q: null, source: null };
 
 	$effect(() => {
-		if (pending || summariesPending) return pollWhileVisible(3000, () => invalidateAll());
+		return pollWhileVisible(pending || summariesPending ? 3000 : 15000, () => invalidateAll());
 	});
 
-	function replace(article: ArticleItem) {
-		picks = picks.map((pick) =>
-			pick.article.id === article.id
-				? { ...pick, article: { ...article, read_at: article.read_at ?? pick.article.read_at } }
-				: pick
-		);
-	}
+	const track = recapTrack();
+	let queued = $derived(queue.view(data.queue).some((entry) => entry.key === track.key));
 
-	async function change(article: ArticleItem, action: Parameters<typeof postArticle>[1]) {
-		if (changing.has(article.id)) return;
-		changing.add(article.id);
-		articleError = '';
-		try {
-			replace(await postArticle(article.id, action));
-		} catch {
-			articleError = m.recap.changeFailed;
-		} finally {
-			changing.delete(article.id);
-		}
+	function replace(article: ArticleItem) {
+		picks = picks.map((pick) => (pick.article.id === article.id ? { ...pick, article } : pick));
 	}
 
 	function read(article: ArticleItem) {
@@ -53,11 +41,30 @@
 		replace({ ...article, read_at: new Date().toISOString() });
 		sendRead(article.id);
 	}
+
+	// Archive (or back to the feed), or into the queue (✦): the queue follows.
+	async function change(article: ArticleItem, status: Status) {
+		if (changing.has(article.id)) return;
+		changing.add(article.id);
+		articleError = '';
+		try {
+			replace(await postArticle(article.id, { status }));
+			await queue.load();
+		} catch {
+			articleError = m.recap.changeFailed;
+		} finally {
+			changing.delete(article.id);
+		}
+	}
 </script>
 
 <svelte:head>
 	<title>{m.nav.recap} · Metafeed</title>
 </svelte:head>
+
+{#if queue.error}
+	<p class="error" role="alert">{queue.error}</p>
+{/if}
 
 {#if !recap}
 	<p class="intro">{m.recap.intro}</p>
@@ -74,14 +81,42 @@
 	     not usable, with the fox in the middle of the screen. -->
 	<div class="recap-area">
 		<div class={['old', { stale: pending }]} inert={pending}>
-			<div class="tools">
-				{#if recap.text}
-					<Speak text={recap.text} title={m.nav.recap} prominent />
-				{/if}
-				<form method="POST" action="?/refresh" {@attach enhance()}>
+			{#snippet refresh()}
+				<form class="refresh" method="POST" action="?/refresh" {@attach enhance()}>
 					<button class="icon-button" aria-label={m.recap.refresh} title={m.recap.refresh}><Icon name="refresh" /></button>
 				</form>
+			{/snippet}
+			<div class="tools">
+				{#if recap.text}
+					<Speak {track}>
+						{#snippet actions()}
+							<button class="icon-button toggle" aria-pressed={queued} aria-label={m.player.inQueue}
+								title={queued ? m.player.removeFromQueue : m.player.addToQueue}
+								onclick={() => queue.changeRecap(queued ? 'remove' : 'add')}>
+								<Icon name={queued ? 'queued' : 'queue'} />
+								<span>{queued ? m.player.inQueue : m.player.addToQueue}</span>
+							</button>
+							<form method="POST" action="?/seen" {@attach enhance()}>
+								<button class="icon-button toggle" name="seen" value={String(!recap.seen)}
+									aria-pressed={recap.seen} aria-label={m.recap.markSeen}
+									title={recap.seen ? m.recap.markUnread : m.recap.markSeen}>
+									<Icon name="check" />
+									<span>{recap.seen ? m.recap.seen : m.recap.markSeen}</span>
+								</button>
+							</form>
+							{@render refresh()}
+						{/snippet}
+					</Speak>
+				{:else}
+					{@render refresh()}
+				{/if}
 			</div>
+
+			{#if recap.generatedAt}
+				<p class="status">
+					<time datetime={recap.generatedAt}>{m.recap.updated(atTime(recap.generatedAt))}</time>
+				</p>
+			{/if}
 
 			{#if recap.status === 'failed'}
 				<p class="error" role="alert">{m.recap.failed(recap.error ?? '')}</p>
@@ -92,9 +127,6 @@
 					{#each paragraphs as paragraph, i (i)}
 						<p>{paragraph}</p>
 					{/each}
-					{#if recap.generatedAt}
-						<footer class="status"><time datetime={recap.generatedAt}>{m.recap.updated(atTime(recap.generatedAt))}</time></footer>
-					{/if}
 				</article>
 
 				{#if picks.length}
@@ -112,8 +144,8 @@
 										query={inbox}
 										shortcuts={false}
 										onread={() => read(article)}
-										onarchive={() => change(article, { status: article.status === 'done' ? 'inbox' : 'done' })}
-										onsummary={() => !article.summary_status && change(article, { summary: true })}
+										onarchive={() => change(article, article.status === 'done' ? 'inbox' : 'done')}
+										onsummary={() => change(article, 'queue')}
 									/>
 								</li>
 							{/each}
@@ -135,15 +167,33 @@
 
 <style>
 	.tools {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 0.4rem;
-		margin: 0.25rem 0 1.25rem;
+		--speak-gap: 0.35rem;
+		margin: 0 0 0.75rem;
 	}
 
-	.tools form {
+	.toggle span {
+		display: none;
+	}
+
+	.refresh {
 		margin-inline-start: auto;
+		width: fit-content;
+	}
+
+	@media (min-width: 640px) {
+		.tools .toggle {
+			display: inline-flex;
+			align-items: center;
+			justify-content: center;
+			gap: 0.4rem;
+			inline-size: auto;
+			padding-inline: 0.6rem;
+			white-space: nowrap;
+		}
+
+		.toggle span {
+			display: inline;
+		}
 	}
 
 	.intro {
@@ -151,29 +201,23 @@
 		color: var(--muted);
 	}
 
-	/* When the recap was written, under its text. */
 	.status {
 		color: var(--muted);
-		font-size: 0.8rem;
+		font-size: var(--text-xs);
 	}
 
 	.recap-text {
 		max-width: 64ch;
 	}
 
-	.recap-text footer {
-		margin-top: 1.15rem;
-	}
-
 	.picks {
 		margin-top: 2rem;
 		padding-top: 1.15rem;
-		border-top: 1px solid var(--border);
 	}
 
 	.picks h2 {
 		margin: 0 0 0.25rem;
-		font-size: 1.15rem;
+		font-size: var(--text-lg);
 		font-weight: 600;
 	}
 
@@ -211,4 +255,5 @@
 		position: sticky;
 		top: calc(50dvh - 14rem);
 	}
+
 </style>

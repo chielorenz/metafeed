@@ -5,6 +5,8 @@ test('list query from the URL, with safe defaults', () => {
 	expect(parseListQuery(new URLSearchParams('status=done&q=+ai+&source=7'))).toEqual({ status: 'done', q: 'ai', source: 7 });
 	expect(parseListQuery(new URLSearchParams('status=x&q=+&source=1.5'))).toEqual({ status: 'inbox', q: null, source: null });
 	expect(parseListQuery(new URLSearchParams(''))).toEqual({ status: 'inbox', q: null, source: null });
+	// The queue is its own page, not a list.
+	expect(parseListQuery(new URLSearchParams('status=queue')).status).toBe('inbox');
 });
 
 test('list URLs leave defaults out and round-trip', () => {
@@ -12,6 +14,13 @@ test('list URLs leave defaults out and round-trip', () => {
 	expect(listUrl(query)).toBe('/?status=done&q=pip%C3%AC+di+notte');
 	expect(listUrl(query, { q: null, status: 'inbox' })).toBe('/');
 	expect(parseListQuery(listParams(query))).toEqual(query);
+});
+
+test('the ready-summary filter round-trips with search and source', () => {
+	const query = parseListQuery(new URLSearchParams('summary=ready&q=news&source=4'));
+	expect(query).toEqual({ status: 'inbox', q: 'news', source: 4, readyOnly: true });
+	expect(parseListQuery(listParams(query))).toEqual(query);
+	expect(listUrl(query, { status: 'done' })).toBe('/?status=done&q=news&source=4');
 });
 
 test('the discussion for "o", the original for the title, each falling back to the other', () => {

@@ -48,7 +48,7 @@
 
 	.brand {
 		/* The logo sized from the title, so they scale together. */
-		font-size: clamp(1.45rem, 6vw, 1.9rem);
+		font-size: var(--text-2xl);
 		--brand-mark-size: 1.5em;
 		display: flex;
 		align-items: center;
@@ -62,7 +62,7 @@
 		/* Centered on the capitals, not the whole line box. */
 		text-box: trim-both cap alphabetic;
 		font-size: 1em;
-		font-weight: 650;
+		font-weight: 600;
 		letter-spacing: -0.035em;
 		line-height: 1.15;
 	}
@@ -75,23 +75,18 @@
 	label {
 		display: grid;
 		gap: 0.35rem;
-		font-size: 0.875rem;
+		font-size: var(--text-sm);
 		font-weight: 500;
-	}
-
-	input,
-	.primary {
-		min-block-size: 2.75rem;
 	}
 
 	input {
 		min-inline-size: 0;
 		background: var(--bg);
-		font-size: 1rem;
+		font-size: var(--text-base);
 	}
 
 	.error {
 		margin: 0;
-		font-size: 0.875rem;
+		font-size: var(--text-xs);
 	}
 </style>

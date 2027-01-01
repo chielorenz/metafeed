@@ -28,7 +28,7 @@ const ENTITIES: Record<string, string> = {
 	nbsp: ' '
 };
 
-function decodeEntities(text: string) {
+export function decodeEntities(text: string) {
 	return text.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (match, code: string) => {
 		if (code[0] === '#') {
 			const n = code[1].toLowerCase() === 'x' ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);

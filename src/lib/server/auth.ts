@@ -47,6 +47,7 @@ export function hasSession(cookies: Cookies, now = Date.now()) {
 
 // At most 5 login attempts per IP per minute, kept in memory. Old entries are
 // dropped on every attempt, so the map stays small.
+const LOGIN_ATTEMPTS = 5;
 const attempts = new Map<string, number[]>();
 
 export function tooManyAttempts(ip: string, now = Date.now()) {
@@ -54,7 +55,8 @@ export function tooManyAttempts(ip: string, now = Date.now()) {
 		if (times.every((t) => now - t >= 60_000)) attempts.delete(key);
 	}
 	const recent = (attempts.get(ip) ?? []).filter((t) => now - t < 60_000);
-	recent.push(now);
-	attempts.set(ip, recent);
-	return recent.length > 5;
+	const limited = recent.length >= LOGIN_ATTEMPTS;
+	// Rejected attempts still count, but only the latest five can affect the decision.
+	attempts.set(ip, [...recent, now].slice(-LOGIN_ATTEMPTS));
+	return limited;
 }

@@ -55,7 +55,7 @@ test('current counts and source breakdown reflect reads, restores, and source de
 	const empty = addSource('Disattivata');
 	getDb().prepare('UPDATE sources SET enabled = 0 WHERE id = ?').run(empty);
 	const id = addArticle(source);
-	addArticle(source, { readAt: '2026-12-27T09:00:00Z' });
+	addArticle(source, { status: 'queue', readAt: '2026-12-27T09:00:00Z' });
 	addArticle(source, { status: 'done', summary: { tldr: 'Titolo', points: [] } });
 	setStatus(id, 'done');
 	setStatus(id, 'inbox');
@@ -63,7 +63,7 @@ test('current counts and source breakdown reflect reads, restores, and source de
 	setStatus(id, 'inbox');
 
 	const totals = getStats();
-	expect(totals.articles).toEqual({ total: 3, archived: 1, inbox: 2, unread: 1, read: 1, summarized: 1 });
+	expect(totals.articles).toEqual({ total: 3, archived: 1, inbox: 2, unread: 1, read: 1, summarized: 2 });
 	expect(totals.archive.total).toBe(2);
 	expect(totals.sources).toEqual([
 		{ id: source, name: 'Attiva', enabled: 1, articles: 3, unread: 1, archived: 1 },

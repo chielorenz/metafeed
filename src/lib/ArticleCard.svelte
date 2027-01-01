@@ -4,9 +4,9 @@
 	import { articleHref, listUrl, originalUrl, type ArticleItem, type ListQuery } from './articles.js';
 	import { timeAgo } from './dates.js';
 	import Icon from './Icon.svelte';
+	import PlayButton from './PlayButton.svelte';
 	import ShareButton from './ShareButton.svelte';
-	import { player } from './player.svelte.js';
-	import { summaryTrack } from './player-track.js';
+	import SwipeRow from './SwipeRow.svelte';
 	import { Swipe } from './swipe.svelte.js';
 
 	let {
@@ -15,6 +15,8 @@
 		selected = false,
 		reason,
 		shortcuts = true,
+		feedActions = false,
+		listen,
 		onarchive,
 		onsummary,
 		onread
@@ -25,45 +27,36 @@
 		selected?: boolean;
 		reason?: string;
 		shortcuts?: boolean;
-		// Archive, or put back in the list when already archived.
+		feedActions?: boolean;
+		// Archive, or put back in the feed when already archived.
 		onarchive: () => void;
+		// Summarize: the article goes in the summaries (or, failed there, try again).
 		onsummary: () => void;
-		// The article was opened: link, discussion or summary listened to.
+		// In the summaries: ▶ plays from here, and whether it was listened to.
+		listen?: { current: boolean; playing: boolean; listened: boolean; onplay: () => void };
+		// Opened: original, discussion, or its page with the summary there.
 		onread: () => void;
 	} = $props();
+	// Read (opened or listened to): dimmed, wherever it is.
+	let read = $derived(Boolean(article.read_at || listen?.listened) && !listen?.current);
+	// Its page counts as reading only with the summary there.
+	const openPage = () => {
+		if (article.summary_status === 'done') onread();
+	};
+	let canSummarize = $derived(article.status !== 'done' &&
+		(article.summary_status === null || article.summary_status === 'failed'));
 
-	// The ✦ button shows the summary's state; once asked, it opens its page.
+	// ✦ keeps the color of the summary's state, when there is one.
 	const summaryTitle = {
 		pending: m.card.summaryPending,
 		done: m.card.summaryDone,
 		failed: m.card.summaryFailed
 	};
 
-	// The summary page, which is also the summary's key in the player.
+	// The article's page in Metafeed (its summary).
 	let href = $derived(articleHref(article.id));
-	let mine = $derived(player.isCurrent(href) && player.active);
-	let queued = $derived(player.isQueued(href));
-	// The title opens the original; the discussion has its own icon.
-	let web = $derived(originalUrl(article));
-
-	// Listening to the summary is reading the article.
-	const track = () => summaryTrack(article, onread);
-	// Read means opening the original or the discussion (onread), or the
-	// article's page with its summary there: without one, opening it is not.
-	const openPage = () => {
-		if (article.summary_status === 'done') onread();
-	};
-
-	function listen() {
-		if (mine) return player.toggle();
-		void player.start(track());
-	}
-
-	// A ready summary can always be queued (and unqueued), playing or not.
-	function toggleQueue() {
-		if (queued) player.dequeue(href);
-		else player.enqueue(track());
-	}
+	let externalHref = $derived(feedActions ? originalUrl(article) : null);
+	let summarizeTitle = $derived(`${m.card.summarize}${shortcuts ? ' (s)' : ''}`);
 
 	// Whether the excerpt is cut at two lines (only then it opens), and open.
 	let clamped = $state(false);
@@ -83,35 +76,18 @@
 
 	// Left archives: the card slides out, then becomes its "Undo" row in
 	// place. Right asks for the summary, and the card slides back.
-	const swipe = new Swipe({ threshold: 90, left: () => onarchive(), right: () => onsummary(), exits: 'left' });
+	const swipe = new Swipe(() => ({
+		threshold: 90,
+		left: () => onarchive(),
+		right: canSummarize ? () => onsummary() : undefined,
+		exits: 'left'
+	}));
+
 </script>
 
-<div class="swipe">
-	{#if swipe.dx !== 0}
-		<!-- What the swipe does, starting from the edge being uncovered; full
-		     strength once releasing would trigger it. -->
-		<div class={['behind', swipe.dx < 0 ? 'to-left' : 'to-right', { armed: swipe.armed }]}>
-			{#if swipe.dx < 0}
-				<span>{article.status === 'done' ? m.card.unarchive : m.card.archive}</span>
-				<Icon name="archive" size={20} />
-			{:else}
-				<Icon name="sparkle" size={20} />
-				<span>{article.summary_status ? m.card.summaryRequested : m.card.summarize}</span>
-			{/if}
-		</div>
-	{/if}
-
-	<div
-		class={['card', { read: article.read_at, selected, dragging: swipe.dragging, leaving: swipe.leaving }]}
-		style:transform={swipe.dx ? `translateX(${swipe.dx}px)` : undefined}
-		role="group"
-		aria-label={article.title}
-		onpointerdown={swipe.onpointerdown}
-		onpointermove={swipe.onpointermove}
-		onpointerup={swipe.onpointerup}
-		onpointercancel={swipe.onpointercancel}
-		onclickcapture={swipe.onclickcapture}
-	>
+<SwipeRow {swipe} label={article.title} left={article.status === 'done' ? m.card.unarchive : m.card.archive}
+	right={article.summary_status === 'failed' ? m.article.retry : m.card.summarize}>
+	<div class={['card', { selected, read, current: listen?.current }]}>
 		<!-- Text on the left, thumbnail on the right from the top of the card;
 		     the actions are on the last row. -->
 		<div class="main">
@@ -124,36 +100,15 @@
 						title={m.card.onlySource}>{article.source}</a
 					>
 					<span class="time">· <time datetime={article.published_at}>{timeAgo(article.published_at)}</time></span>
-					{#if article.summary_status === 'done'}
-						<button
-							class={['icon-button', { on: mine }]}
-							title={mine && player.status === 'playing' ? m.card.pause : m.card.listenSummary}
-							onclick={listen}
-							><Icon name={mine && player.status === 'playing' ? 'pause' : 'play'} /></button
-						>
-						{#if !player.isCurrent(href)}
-							<button
-								class={['icon-button', { on: queued }]}
-								title={queued ? m.card.dequeue : m.card.listenLater}
-								onclick={toggleQueue}><Icon name={queued ? 'queued' : 'queue'} /></button
-							>
-						{/if}
+					{#if !feedActions && article.summary_status === 'pending'}
+						<a class="summary-badge" {href} data-sveltekit-preload-data="false" draggable="false" onclick={openPage}>
+							{summaryTitle.pending}
+						</a>
 					{/if}
 				</div>
-				<!-- The title goes to the web; the app's own page is the summary,
-				     linked from its label above. -->
-				{#if web}
-					<a
-						class="title"
-						href={web}
-						target="_blank"
-						rel="noopener noreferrer"
-						draggable="false"
-						onclick={onread}>{article.title}</a
-					>
-				{:else}
-					<a class="title" {href} draggable="false" onclick={openPage}>{article.title}</a>
-				{/if}
+				<a class="title" href={externalHref ?? href} target={externalHref ? '_blank' : undefined}
+					rel={externalHref ? 'noopener noreferrer' : undefined} data-sveltekit-preload-data="false"
+					draggable="false" onclick={externalHref ? onread : openPage}>{article.title}</a>
 				{#if reason}
 					<p class="pick-reason">{reason}</p>
 				{:else if article.excerpt}
@@ -184,10 +139,6 @@
 		</div>
 
 		<div class="foot">
-			<!-- Always visible: the swipes are shortcuts for the same buttons. On
-			     the left what to do with it (archive, always first; ✦ asks for the
-			     summary, then shows its state and opens it); on the right where to
-			     read it (discussion, original, its page here) and share. -->
 			<span class="actions">
 				<button
 					class="icon-button"
@@ -195,102 +146,72 @@
 					aria-pressed={article.status === 'done'}
 					onclick={onarchive}><Icon name="archive" /></button
 				>
-				{#if article.summary_status}
-					<a
-						class={['icon-button', 'ai', article.summary_status, {
-							on: article.summary_status !== 'failed',
-							danger: article.summary_status === 'failed'
-						}]}
-						{href}
-						title={summaryTitle[article.summary_status]}
-						draggable="false"
-						onclick={openPage}
-						><Icon name="sparkle" /></a
+				{#if feedActions && article.summary_status === 'pending'}
+					<span class="icon-button ai pending on" role="img" aria-label={summaryTitle.pending} title={summaryTitle.pending}>
+						<Icon name="sparkle" />
+					</span>
+				{:else if canSummarize}
+					<button
+						class={['icon-button', 'ai', article.summary_status]}
+						title={article.summary_status ? `${summarizeTitle} · ${summaryTitle[article.summary_status]}` : summarizeTitle}
+						onclick={onsummary}><Icon name="sparkle" /></button
 					>
-				{:else}
-					<button class="icon-button" title={shortcuts ? `${m.card.summarize} (s)` : m.card.summarize} onclick={onsummary}
-						><Icon name="sparkle" /></button
-					>
+				{:else if listen}
+					<PlayButton {...listen} writing={article.summary_status === 'pending'} />
+				{:else if article.summary_status === 'done' && !query.readyOnly}
+					<a class="icon-button summary-ready" {href} title={summaryTitle.done} aria-label={summaryTitle.done}
+						data-sveltekit-preload-data="false" draggable="false" onclick={openPage}>
+						<Icon name="sparkle" />
+					</a>
 				{/if}
 			</span>
-			<span class="actions read">
+			<span class="actions where">
 				<ArticleLinks {article} {onread} shortcut={shortcuts} />
-				<!-- The article's page in Metafeed (summary, listening), the one whose
-				     link "Share" copies. -->
-				<a class="icon-button" {href} title={m.card.openInApp} draggable="false" onclick={openPage}
-					><Icon name="book" /></a
-				>
+				{#if feedActions}
+					<a class="icon-button" {href} title={m.card.openInApp} aria-label={m.card.openInApp}
+						data-sveltekit-preload-data="false" draggable="false" onclick={openPage}><Icon name="book" /></a>
+				{/if}
 				<ShareButton id={article.id} />
 			</span>
 		</div>
 	</div>
-</div>
+</SwipeRow>
 
 <style>
-	.swipe {
-		position: relative;
-		overflow: hidden;
+	.summary-badge {
+		padding: 0.1rem 0.45rem;
+		border-radius: 0.5rem;
+		background: var(--accent-soft);
+		color: var(--accent);
+		text-decoration: none;
+		font-size: var(--text-2xs);
 	}
 
-	/* Grey until releasing would act, then the action's color: green to
-	   archive, accent to summarize. */
-	.behind {
-		position: absolute;
-		/* 1px short of the card's top and bottom: the moving card is drawn on
-		   its own layer, and its edge would let a hairline of the action's color
-		   show above and below it. */
-		inset: 1px 0;
-		display: flex;
-		gap: 0.5rem;
-		align-items: center;
-		padding: 0 1.25rem;
-		background: var(--surface);
-		color: var(--muted);
-		font-weight: 600;
-		transition:
-			background-color 0.15s,
-			color 0.15s;
+	.summary-badge:hover {
+		text-decoration: underline;
 	}
 
-	.behind.to-left {
-		justify-content: flex-end;
-	}
-
-	.behind :global(svg) {
-		transition: transform 0.15s;
-	}
-
-	.behind.armed :global(svg) {
-		transform: scale(1.2);
-	}
-
-	.behind.armed.to-left {
-		background: var(--success);
-		color: var(--on-accent);
-	}
-
-	.behind.armed.to-right {
-		background: var(--accent);
-		color: var(--on-accent);
+	.summary-ready {
+		--icon-color: var(--accent);
 	}
 
 	.card {
 		--icon-color: var(--fg);
-		position: relative;
 		padding: 0.9rem 1.25rem 0.6rem;
 		background: var(--bg);
-		touch-action: pan-y;
-		transition: transform 0.25s ease;
 	}
 
-	.card.dragging {
-		transition: none;
+	/* Read articles use the same opacity for text, images and actions. */
+	.card.read :is(.source, .time, .title, .excerpt, .pick-reason, img),
+	.card.read .actions > :global(.icon-button) {
+		opacity: 0.5;
 	}
 
-	/* Out of the screen, accelerating: as long as EXIT_MS. */
-	.card.leaving {
-		transition: transform 0.16s ease-in;
+	.card.current .title {
+		color: var(--accent);
 	}
+
+
 
 	.card.selected {
 		box-shadow: inset 3px 0 0 var(--accent);
@@ -313,14 +234,7 @@
 		align-items: center;
 		min-height: 1.5rem;
 		margin-bottom: 0.3rem;
-		font-size: 0.8rem;
-	}
-
-	/* Listen and queue, next to the source: icons sized to its small text, the
-	   button (what a finger hits) as large as the others. */
-	.meta .icon-button > :global(svg) {
-		inline-size: 1rem;
-		block-size: 1rem;
+		font-size: var(--text-xs);
 	}
 
 	/* The actions on the right. */
@@ -332,12 +246,14 @@
 		margin-top: 0.35rem;
 	}
 
+
+
 	.actions {
 		display: flex;
 		margin-left: var(--edge);
 	}
 
-	.actions.read {
+	.actions.where {
 		margin-left: auto;
 		margin-right: var(--edge);
 	}
@@ -392,7 +308,7 @@
 	.title {
 		display: block;
 		color: var(--fg);
-		font-size: 1.15rem;
+		font-size: var(--text-lg);
 		font-weight: 500;
 		line-height: 1.3;
 		letter-spacing: -0.01em;
@@ -400,16 +316,11 @@
 		-webkit-user-drag: none;
 	}
 
-	/* Dim the article content while keeping its controls legible. */
-	.read :is(.source, .time, .meta .icon-button, .title, .excerpt, .pick-reason, img) {
-		opacity: 0.5;
-	}
-
 	.excerpt,
 	.pick-reason {
 		margin: 0.3rem 0 0;
 		color: var(--muted);
-		font-size: 0.9rem;
+		font-size: var(--text-sm);
 		line-height: 1.45;
 	}
 

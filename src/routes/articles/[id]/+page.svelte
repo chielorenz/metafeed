@@ -2,14 +2,15 @@
 	import { m } from '#lib/i18n/index.js';
 	import { enhance } from '$app/forms';
 	import { refreshAll } from '$app/navigation';
-	import { articleHref, listUrl } from '#lib/articles.js';
+	import { listUrl } from '#lib/articles.js';
 	import ArticleLinks from '#lib/ArticleLinks.svelte';
 	import { timeAgo } from '#lib/dates.js';
 	import FoxLoader from '#lib/FoxLoader.svelte';
 	import Icon from '#lib/Icon.svelte';
+	import { summaryTrack } from '#lib/player-track.js';
 	import { pollWhileVisible } from '#lib/poll.js';
+	import { queue } from '#lib/queue.svelte.js';
 	import Speak from '#lib/Speak.svelte';
-	import { summarySpeech } from '#lib/speech.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -20,7 +21,17 @@
 	let waiting = $derived(article.summary_status === 'pending');
 	let summaryFailed = $derived(article.summary_status === 'failed');
 	let archiveLabel = $derived(article.status === 'done' ? m.card.unarchive : m.card.archive);
-	let sourceUrl = $derived(listUrl({ status: article.status, q: null, source: article.source_id }));
+	let summaryLabel = $derived(summaryFailed ? m.article.retry : m.card.summarize);
+	let sourceUrl = $derived(
+		listUrl({ status: article.status === 'done' ? 'done' : 'inbox', q: null, source: article.source_id })
+	);
+	let track = $derived(summaryTrack(article));
+
+	// The queue changes with the article (asked for, archived): the player's list follows.
+	const thenQueue = () => async ({ update }: { update: () => Promise<void> }) => {
+		await update();
+		await queue.load().catch(() => {});
+	};
 
 	// While the LLM works, reload the page data every few seconds.
 	$effect(() => {
@@ -58,28 +69,31 @@
 
 	<div class="article-actions">
 		<div class="article-controls">
-			<form method="POST" action="?/status" {@attach enhance()}>
+			<form method="POST" action="?/status" {@attach enhance(thenQueue)}>
 				<button
-					class={['ghost', { on: article.status === 'done' }]}
+					class="icon-button"
 					name="status"
 					value={article.status === 'done' ? 'inbox' : 'done'}
 					aria-pressed={article.status === 'done'}
+					aria-label={archiveLabel}
+					title={archiveLabel}
 				>
 					<Icon name="archive" />
-					{archiveLabel}
+					<span class="action-label" aria-hidden="true">{archiveLabel}</span>
 				</button>
 			</form>
 			{#if !summary}
 				{#if waiting}
-					<span class="ghost on writing" role="status">
-						<FoxLoader size="2.5rem"><Icon name="sparkle" /></FoxLoader>
-						{m.article.inProgress}
+					<span class="icon-button on" role="img" aria-label={m.article.inProgress} title={m.article.inProgress}>
+						<FoxLoader size="2rem"><Icon name="sparkle" /></FoxLoader>
+						<span class="action-label" aria-hidden="true">{m.article.inProgress}</span>
 					</span>
 				{:else}
-					<form method="POST" action="?/summarize" {@attach enhance()}>
-						<button class="ghost">
+					<!-- Asking for a summary puts the article in the queue, as in the feed. -->
+					<form method="POST" action="?/summarize" {@attach enhance(thenQueue)}>
+						<button class="icon-button" aria-label={summaryLabel} title={summaryLabel}>
 							<Icon name="sparkle" />
-							{summaryFailed ? m.article.retry : m.card.summarize}
+							<span class="action-label" aria-hidden="true">{summaryLabel}</span>
 						</button>
 					</form>
 				{/if}
@@ -92,13 +106,10 @@
 
 	{#if summary}
 		<section class="summary" aria-labelledby="summary-title">
-			<div class="summary-heading">
+			<div class="summary-head">
 				<h2 id="summary-title">{m.article.summary}</h2>
-				<form method="POST" action="?/resummarize" {@attach enhance()}>
-					<button class="ghost"><Icon name="refresh" size={16} /> {m.article.redo}</button>
-				</form>
+				<Speak {track} />
 			</div>
-			<Speak text={summarySpeech(summary)} title={article.title} key={articleHref(article.id)} prominent />
 			<div class="reading-text summary-text">
 				{#if summary.verdict}
 					<p class="verdict">{summary.verdict}</p>
@@ -128,7 +139,6 @@
 		display: flex;
 		align-items: flex-start;
 		gap: clamp(0.75rem, 3vw, 1.5rem);
-		margin-top: 0.5rem;
 	}
 
 	.intro {
@@ -143,7 +153,7 @@
 		gap: 0.1rem 0.4rem;
 		margin: 0 0 0.35rem;
 		color: var(--muted);
-		font-size: 0.85rem;
+		font-size: var(--text-xs);
 	}
 
 	.meta a {
@@ -168,7 +178,7 @@
 
 	h1 {
 		margin: 0;
-		font-size: clamp(1.45rem, 5vw, 1.9rem);
+		font-size: var(--text-2xl);
 		font-weight: 600;
 		line-height: 1.2;
 		letter-spacing: -0.02em;
@@ -184,17 +194,19 @@
 
 	.article-actions {
 		display: flex;
-		flex-wrap: wrap;
 		align-items: center;
-		gap: 0.25rem 0.45rem;
+		gap: 0.45rem;
 		margin: 0.75rem var(--edge) 0;
 	}
 
 	.article-controls,
 	.external-links {
 		display: flex;
-		flex-wrap: wrap;
 		align-items: center;
+	}
+
+	.article-controls form {
+		display: flex;
 	}
 
 	.external-links {
@@ -202,28 +214,53 @@
 		margin-inline-start: auto;
 	}
 
+	.external-links :global(a) {
+		text-decoration: none;
+	}
+
+	.article-actions :global(.action-label) {
+		display: none;
+	}
+
+	@media (min-width: 900px) {
+		.article-actions :global(.icon-button) {
+			display: inline-flex;
+			align-items: center;
+			justify-content: center;
+			gap: 0.4rem;
+			inline-size: auto;
+			padding-inline: 0.6rem;
+			white-space: nowrap;
+		}
+
+		.article-actions :global(.action-label) {
+			display: inline;
+		}
+	}
+
 	.summary {
 		margin-top: 1.5rem;
 	}
 
-	.summary-heading {
+	/* The title on the left, ▶ Listen at the right edge (in line with
+	   "Original" above). On the first line's baseline, so a player message
+	   under the button does not move the title. */
+	.summary-head {
 		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
+		align-items: baseline;
 		justify-content: space-between;
-		gap: 0.25rem 0.75rem;
-		margin-bottom: 0.6rem;
+		gap: 0.75rem;
 	}
 
 	.summary h2 {
 		margin: 0;
-		font-size: 1.15rem;
+		font-size: var(--text-lg);
 		font-weight: 600;
 	}
 
 	.summary-error {
 		margin: 0.75rem 0 0;
-		font-size: 0.875rem;
+		font-size: var(--text-xs);
 		overflow-wrap: anywhere;
 	}
 
@@ -241,7 +278,7 @@
 
 	.summary-text h3 {
 		margin: 1.25rem 0 0.4rem;
-		font-size: 1rem;
+		font-size: var(--text-base);
 		font-weight: 600;
 	}
 

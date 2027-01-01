@@ -35,7 +35,6 @@
 	<title>{m.stats.title} · Metafeed</title>
 </svelte:head>
 
-<a class="back" href="/settings">{m.stats.back}</a>
 <h1 class="page-title">{m.stats.title}</h1>
 
 <section aria-labelledby="reading-title">
@@ -129,24 +128,14 @@
 </section>
 
 <style>
-	.back {
-		color: var(--muted);
-		font-size: 0.85rem;
-		text-decoration: none;
-	}
-
-	.back:hover {
-		text-decoration: underline;
-	}
-
 	h1 {
 		margin-block: 0.4rem 1.25rem;
 	}
 
 	h2 {
 		margin: 0 0 0.6rem;
-		font-size: 1.125rem;
-		font-weight: 650;
+		font-size: var(--text-lg);
+		font-weight: 600;
 	}
 
 	section + section {
@@ -176,11 +165,11 @@
 	.hint,
 	small {
 		color: var(--muted);
-		font-size: 0.82rem;
+		font-size: var(--text-xs);
 	}
 
 	.metrics dd {
-		font-size: clamp(1.25rem, 5vw, 1.55rem);
+		font-size: var(--text-xl);
 		font-weight: 600;
 		letter-spacing: -0.02em;
 	}
@@ -192,7 +181,7 @@
 
 	.counts {
 		margin: 0.75rem 0 0;
-		font-size: 0.9rem;
+		font-size: var(--text-sm);
 	}
 
 	.counts div {
@@ -227,15 +216,10 @@
 		display: flex;
 	}
 
-	nav a[aria-current='page'] {
-		background: var(--accent-soft);
-		color: var(--accent);
-	}
-
 	table {
 		width: 100%;
 		border-collapse: collapse;
-		font-size: 0.85rem;
+		font-size: var(--text-sm);
 	}
 
 	th,

@@ -17,13 +17,14 @@ const iso = (ms = Date.now()) => new Date(ms).toISOString();
 // `unique`: skip if a job of the same type and payload is already waiting or running.
 export function enqueue(db: DatabaseSync, type: string, payload: object = {}, unique = false) {
 	const json = JSON.stringify(payload);
-	if (unique) {
-		const existing = db
-			.prepare(`SELECT id FROM jobs WHERE type = ? AND payload = ? AND status IN ('queued', 'running')`)
-			.get(type, json);
-		if (existing) return null;
-	}
-	return Number(db.prepare('INSERT INTO jobs (type, payload) VALUES (?, ?)').run(type, json).lastInsertRowid);
+	const insert = unique
+		? db.prepare(`INSERT INTO jobs (type, payload)
+			SELECT ?1, ?2 WHERE NOT EXISTS (
+				SELECT 1 FROM jobs WHERE type = ?1 AND payload = ?2 AND status IN ('queued', 'running')
+			)`)
+		: db.prepare('INSERT INTO jobs (type, payload) VALUES (?, ?)');
+	const { changes, lastInsertRowid } = insert.run(type, json);
+	return changes ? Number(lastInsertRowid) : null;
 }
 
 // Takes the next due job atomically. A running job whose lock expired (e.g. the

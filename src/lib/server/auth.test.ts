@@ -47,6 +47,14 @@ test('at most 5 login attempts per IP per minute', () => {
 	expect(tooManyAttempts('1.2.3.4', now + 61_000)).toBe(false);
 });
 
+test('rejected attempts still count in the rolling login window', () => {
+	const now = Date.UTC(2026, 0, 1);
+	const ip = '192.0.2.1';
+	for (let i = 0; i < 10; i++) expect(tooManyAttempts(ip, now + i)).toBe(i >= 5);
+	expect(tooManyAttempts(ip, now + 60_004)).toBe(true);
+	expect(tooManyAttempts(ip, now + 60_010)).toBe(false);
+});
+
 test('the session cookie is Secure unless the app is served over plain http', () => {
 	const options: unknown[] = [];
 	const cookies = { set: (_name: string, _value: string, opts: unknown) => void options.push(opts) } as unknown as Cookies;

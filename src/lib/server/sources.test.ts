@@ -13,10 +13,10 @@ test('a feed URL is added once', () => {
 test('the list counts articles; disabling and deleting', () => {
 	const id = addSource('https://example.org/other')!;
 	addArticle(id);
-	addArticle(id, { readAt: '2026-12-01T00:00:00.000Z' });
+	addArticle(id, { status: 'queue' });
 	addArticle(id, { status: 'done' });
-	// unread: in the list and never opened.
-	expect(listSources().find((s) => s.id === id)).toMatchObject({ articles: 3, unread: 1, enabled: 1 });
+	// Both active articles are unread, including the queued one.
+	expect(listSources().find((s) => s.id === id)).toMatchObject({ articles: 3, unread: 2, enabled: 1 });
 
 	toggleSource(id);
 	expect(listSources().find((s) => s.id === id)?.enabled).toBe(0);

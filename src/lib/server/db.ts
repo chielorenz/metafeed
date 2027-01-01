@@ -3,12 +3,24 @@ import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { DATABASE_PATH } from '$app/env/private';
 
-// Migrations are applied in file-name order; PRAGMA user_version stores how many ran.
-const migrations = Object.entries(
-	import.meta.glob<string>('./migrations/*.sql', { query: '?raw', import: 'default', eager: true })
-)
-	.sort(([a], [b]) => a.localeCompare(b))
-	.map(([, sql]) => sql);
+type Migration = (db: DatabaseSync, previousVersion: number) => void;
+
+// The filename prefix is the target PRAGMA user_version. Squashed versions may skip numbers.
+const migrations = Object.entries({
+	...import.meta.glob<string>('./migrations/*.sql', { query: '?raw', import: 'default', eager: true }),
+	...import.meta.glob<Migration>('./migrations/*.ts', { import: 'default', eager: true })
+})
+	.map(([path, run]) => ({ version: Number(path.split('/').at(-1)?.split('_')[0]), run }))
+	.sort((a, b) => a.version - b.version);
+const latestVersion = migrations.at(-1)!.version;
+
+function schemaVersion(db: DatabaseSync) {
+	const { user_version } = db.prepare('PRAGMA user_version').get() as { user_version: number };
+	if (user_version > latestVersion) {
+		throw new Error(`Database at version ${user_version}, but the app supports up to version ${latestVersion}`);
+	}
+	return user_version;
+}
 
 /** SQL for "now", in the format the app stores times in (ISO, UTC). */
 export const NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
@@ -22,31 +34,42 @@ export function getDb() {
 	if (db) return db;
 
 	mkdirSync(dirname(DATABASE_PATH), { recursive: true });
-	db = new DatabaseSync(DATABASE_PATH);
-	db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
-
-	// Foreign keys are off while migrating, so a table can be rebuilt (create,
-	// copy, drop, rename) without cascading deletes; they are checked before
-	// committing. The pragma has no effect inside a transaction, hence outside.
-	const { user_version } = db.prepare('PRAGMA user_version').get() as { user_version: number };
-	if (user_version > migrations.length) {
-		throw new Error(`Database at version ${user_version}, but the app knows ${migrations.length} migrations`);
+	const connection = new DatabaseSync(DATABASE_PATH);
+	try {
+		connection.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+		migrateDb(connection);
+	} catch (error) {
+		connection.close();
+		throw error;
 	}
-	if (user_version < migrations.length) db.exec('PRAGMA foreign_keys = OFF');
-	for (let i = user_version; i < migrations.length; i++) {
-		db.exec('BEGIN');
+	db = connection;
+	return db;
+}
+
+export function migrateDb(db: DatabaseSync) {
+	if (schemaVersion(db) === latestVersion) return;
+
+	// Rebuilding tables requires foreign keys to be off before the transaction.
+	db.exec('PRAGMA foreign_keys = OFF');
+	try {
+		db.exec('BEGIN IMMEDIATE');
 		try {
-			db.exec(migrations[i]);
-			const broken = db.prepare('PRAGMA foreign_key_check').all();
-			if (broken.length) throw new Error(`migration ${i + 1}: ${broken.length} broken foreign keys`);
-			db.exec(`PRAGMA user_version = ${i + 1}`);
+			let version = schemaVersion(db);
+			for (const migration of migrations) {
+				if (migration.version <= version) continue;
+				if (typeof migration.run === 'string') db.exec(migration.run);
+				else migration.run(db, version);
+				const broken = db.prepare('PRAGMA foreign_key_check').all();
+				if (broken.length) throw new Error(`migration ${migration.version}: ${broken.length} broken foreign keys`);
+				version = migration.version;
+				db.exec(`PRAGMA user_version = ${version}`);
+			}
 			db.exec('COMMIT');
 		} catch (error) {
 			db.exec('ROLLBACK');
 			throw error;
 		}
+	} finally {
+		db.exec('PRAGMA foreign_keys = ON');
 	}
-	db.exec('PRAGMA foreign_keys = ON');
-
-	return db;
 }

@@ -1,7 +1,7 @@
 import { error, json } from '@sveltejs/kit';
 import { STATUSES, type Status } from '#lib/articles.js';
 import { getArticleDetails, getArticleItem, markRead, setStatus } from '#lib/server/articles.js';
-import { requestSummary } from '#lib/server/summarize.js';
+import { queueArticle } from '#lib/server/playlist.js';
 import { summarySpeech } from '#lib/speech.js';
 import type { RequestHandler } from './$types';
 import { m } from '#lib/i18n/index.js';
@@ -16,19 +16,19 @@ export const GET: RequestHandler = ({ params }) => {
 	error(404, m.article.noSummary);
 };
 
-// POST /api/articles/:id  {"status": "done"}, {"read": true} or {"summary": true}  →  the updated article
+// POST /api/articles/:id  {"status": "inbox" | "queue" | "done"} or {"read": true}  →  the updated article.
+// Moving it to the queue asks for its summary.
 export const POST: RequestHandler = async ({ params, request }) => {
 	const body = await request.json().catch(() => null);
 	const id = Number(params.id);
 	if (!getArticleItem(id)) error(404, m.article.notFound);
-	if (body?.summary === true) {
-		requestSummary(id);
-	} else if (body?.read === true) {
+	if (body?.read === true) {
 		markRead(id);
 	} else {
 		const status = body?.status as Status;
 		if (!STATUSES.includes(status)) error(400, m.article.invalidStatus);
-		setStatus(id, status);
+		if (status === 'queue') queueArticle(id);
+		else setStatus(id, status);
 	}
 	return json(getArticleItem(id));
 };

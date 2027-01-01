@@ -10,7 +10,10 @@
 		external: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
 		comment: '<path d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-9l-5 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z"/>',
 		filter: '<path d="M4 6h16M7 12h10M10 18h4"/>',
+		playlist: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+		more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
 		queue: '<path d="M4 6h11M4 12h11M4 18h7M18 15v6M15 18h6"/>',
+		unqueue: '<path d="M4 6h11M4 12h11M4 18h7M15 18h6"/>',
 		queued: '<path d="M4 6h11M4 12h11M4 18h7M14 18l2 2 4-4"/>',
 		previous: '<path d="M18 5v14L9 12l9-7Z" fill="currentColor"/><path d="M6 5v14" stroke-width="2.5"/>',
 		grip: '<circle cx="9" cy="6" r="1.4" fill="currentColor" stroke="none"/><circle cx="15" cy="6" r="1.4" fill="currentColor" stroke="none"/><circle cx="9" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="9" cy="18" r="1.4" fill="currentColor" stroke="none"/><circle cx="15" cy="18" r="1.4" fill="currentColor" stroke="none"/>',
@@ -29,7 +32,10 @@
 		pause: '<path d="M8 5v14M16 5v14" stroke-width="3"/>'
 	};
 
-	let { name, size = 18 }: { name: keyof typeof paths; size?: number } = $props();
+	// 20px by default (icon buttons); 18px beside words, smaller for a chevron
+	// in a line of text. The stroke is the same on screen at every size: 1.6px.
+	let { name, size = 20 }: { name: keyof typeof paths; size?: number } = $props();
+	const stroke = $derived((1.6 * 24) / size);
 </script>
 
 <svg
@@ -38,7 +44,7 @@
 	viewBox="0 0 24 24"
 	fill="none"
 	stroke="currentColor"
-	stroke-width="1.6"
+	stroke-width={stroke}
 	stroke-linecap="round"
 	stroke-linejoin="round"
 	aria-hidden="true"

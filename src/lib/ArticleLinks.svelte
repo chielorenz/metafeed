@@ -13,29 +13,31 @@
 
 {#if article.comments_url}
 	<a
-		class={labels ? 'ghost' : 'icon-button'}
+		class="icon-button"
 		href={article.comments_url}
 		target="_blank"
 		rel="noopener noreferrer"
 		draggable="false"
-		title={labels ? undefined : shortcut ? `${m.card.discussion} (o)` : m.card.discussion}
+		aria-label={m.card.discussion}
+		title={shortcut ? `${m.card.discussion} (o)` : m.card.discussion}
 		onclick={onread}
 	>
 		<Icon name="comment" />
-		{#if labels}{m.card.comments}{/if}
+		{#if labels}<span class="action-label" aria-hidden="true">{m.card.comments}</span>{/if}
 	</a>
 {/if}
 {#if article.url && article.url !== article.comments_url}
 	<a
-		class={labels ? 'ghost' : 'icon-button'}
+		class="icon-button"
 		href={article.url}
 		target="_blank"
 		rel="noopener noreferrer"
 		draggable="false"
-		title={labels ? undefined : m.card.openOriginal}
+		aria-label={m.card.openOriginal}
+		title={m.card.openOriginal}
 		onclick={onread}
 	>
 		<Icon name="external" />
-		{#if labels}{m.card.original}{/if}
+		{#if labels}<span class="action-label" aria-hidden="true">{m.card.original}</span>{/if}
 	</a>
 {/if}

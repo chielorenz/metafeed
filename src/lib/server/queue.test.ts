@@ -29,11 +29,15 @@ test('jobs are claimed once, in order, and completed', () => {
 	assert.equal(status(d, a), 'done');
 });
 
-test('unique skips a job already waiting', () => {
+test('unique skips waiting and running jobs, and allows a new job after completion', () => {
 	const d = db();
-	assert.ok(enqueue(d, 'x', { n: 1 }, true));
+	const id = enqueue(d, 'x', { n: 1 }, true)!;
 	assert.equal(enqueue(d, 'x', { n: 1 }, true), null);
 	assert.ok(enqueue(d, 'x', { n: 2 }, true));
+	assert.equal(claim(d)?.id, id);
+	assert.equal(enqueue(d, 'x', { n: 1 }, true), null);
+	complete(d, id);
+	assert.ok(enqueue(d, 'x', { n: 1 }, true));
 });
 
 test('failed jobs are retried later, then marked failed', () => {

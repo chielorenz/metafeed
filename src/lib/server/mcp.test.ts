@@ -118,10 +118,12 @@ describe('tools', () => {
 		expect(await ids(false)).not.toContain(plain);
 	});
 
-	test('set_status and request_summary change the article', async () => {
+	test('set_status archives and restores, and request_summary leaves the article in the inbox', async () => {
 		await tool('set_status', { id: plain, status: 'done' });
 		expect(getArticleItem(plain)?.status).toBe('done');
-		expect(await tool('request_summary', { id: plain })).toEqual({ id: plain, summary_status: 'pending' });
+		await tool('set_status', { id: plain, status: 'inbox' });
+		expect(await tool('request_summary', { id: plain })).toEqual({ id: plain, status: 'inbox', summary_status: 'pending' });
+		expect(getArticleItem(plain)?.status).toBe('inbox');
 		expect((await tool('set_status', { id: 999_999, status: 'done' })).error).toBeTruthy();
 	});
 

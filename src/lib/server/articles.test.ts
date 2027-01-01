@@ -1,15 +1,15 @@
 import { describe, expect, test } from 'vitest';
 import { PAGE_SIZE, type ListQuery } from '../articles.js';
 import {
-	readySummaryIds,
 	getArticleDetails,
 	getArticleItem,
 	getArticleItems,
 	listArticles,
-	listReadySummaries,
 	markRead,
 	setStatus
 } from './articles.js';
+import { getDb } from './db.js';
+import { queueArticle } from './playlist.js';
 import { addArticle, addSource } from './test-data.js';
 
 const unread: ListQuery = { status: 'inbox', q: null, source: null };
@@ -70,22 +70,29 @@ test('pages continue after the last article, without gaps or repeats', () => {
 	expect(seen.sort()).toEqual([...ids].sort());
 });
 
-test('ready summaries cover every matching page in feed order', () => {
+test('the feed includes queued and other active articles', () => {
 	const source = addSource();
-	const summary = { tldr: 'Luna', points: [] };
-	const ids = Array.from({ length: PAGE_SIZE + 3 }, () => addArticle(source, { summary }));
-	addArticle(source, { title: 'Luna senza riassunto' });
-	addArticle(source, { summary: { tldr: 'Altro' } });
-	addArticle(addSource(), { summary });
-	const oldPublication = { status: 'done' as const, publishedAt: '2026-11-01T00:00:00.000Z', summary };
-	const recentArchive = addArticle(source, { ...oldPublication, archivedAt: '2026-12-05T00:00:00.000Z' });
-	const olderArchive = addArticle(source, { status: 'done', archivedAt: '2026-12-04T00:00:00.000Z', summary });
-	const query = { ...unread, source, q: 'Luna' };
+	const feed = addArticle(source);
+	const queued = addArticle(source, { status: 'queue' });
+	expect(listArticles({ ...unread, source }).articles.map((article) => article.id)).toEqual([queued, feed]);
+});
 
-	expect(listArticles(query).hasMore).toBe(true);
-	expect(readySummaryIds(query).toSorted((a, b) => a - b)).toEqual([...ids].sort((a, b) => a - b));
-	expect(listReadySummaries(query).map((article) => article.id)).toEqual([...ids].reverse());
-	expect(listReadySummaries({ ...query, status: 'done' }).map((article) => article.id)).toEqual([recentArchive, olderArchive]);
+test('the summary filter finds ready inbox articles with or without a queue position', () => {
+	const source = addSource();
+	const queued = addArticle(source, { status: 'queue' });
+	const unqueued = addArticle(source, { summary: { tldr: 'Summary', points: [] } });
+	const pending = addArticle(source);
+	const raw = addArticle(source);
+	queueArticle(pending);
+	setStatus(queued, 'done');
+
+	const query = { ...unread, source, readyOnly: true };
+	expect(listArticles(query).articles.map((article) => article.id)).toEqual([unqueued]);
+	setStatus(queued, 'inbox');
+	queueArticle(queued);
+	expect(listArticles(query).articles.map((article) => article.id)).toEqual([unqueued, queued]);
+	expect(listArticles({ ...query, readyOnly: false }).articles.map((article) => article.id))
+		.toEqual([raw, pending, unqueued, queued]);
 });
 
 test('status changes, and only for existing articles', () => {
@@ -95,6 +102,22 @@ test('status changes, and only for existing articles', () => {
 	expect(setStatus(id, 'inbox')).toBe(true);
 	expect(getArticleItem(id)).toMatchObject({ status: 'inbox', archived_at: null });
 	expect(setStatus(999_999, 'done')).toBe(false);
+});
+
+test('a queued article goes at the end, and keeps its place when queued again', () => {
+	const source = addSource();
+	const [a, b] = Array.from({ length: 2 }, () => addArticle(source, { summary: { tldr: 'Summary', points: [] } }));
+	const position = (id: number) =>
+		(getDb().prepare('SELECT queue_position AS p FROM articles WHERE id = ?').get(id) as { p: number | null }).p;
+	queueArticle(a);
+	queueArticle(b);
+	expect(position(b)).toBeGreaterThan(position(a)!);
+	const before = position(a);
+	queueArticle(a);
+	expect(position(a)).toBe(before);
+	// Out of the queue, no place.
+	setStatus(a, 'done');
+	expect(position(a)).toBeNull();
 });
 
 test('the archive lists the last archived first, by pages', () => {
@@ -114,7 +137,7 @@ test('the archive lists the last archived first, by pages', () => {
 	expect(second.hasMore).toBe(false);
 });
 
-test('reading keeps the article in the list and the first read time', () => {
+test('opening an article records the first read without moving it', () => {
 	const id = addArticle(addSource());
 	expect(getArticleItem(id)?.read_at).toBeNull();
 	expect(markRead(id)).toBe(true);

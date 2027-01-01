@@ -1,8 +1,8 @@
 // One voice player for the whole app: it lives outside the pages, so the
-// reading goes on while navigating. The layout shows it as a bar that opens
-// into the queue. Like a music player: what plays now (`current`), what plays
-// next (`queue`, in order, editable) and what was played (`history`, for "back").
-// They are kept in the browser, so a reload does not lose them.
+// reading goes on while navigating. The layout shows it as a bar; the list it
+// plays is the listening queue (the player panel, kept on the server), given by
+// `use`. It plays from top to bottom, skipping what was listened to already;
+// a track started from a page and not in the queue plays alone.
 //
 // How it sounds: the voice writes the text in pieces of a few sentences,
 // appended as they come to one continuous stream (AudioStream) played by one
@@ -15,15 +15,32 @@
 // supported (iPhone) the pieces play as WAV files in a row, and the next track
 // is prepared while the current one plays.
 import { AudioStream, streamSupported } from './audio-stream.js';
-import { restorePlaylist, savePlaylist, type Track } from './player-track.js';
+import { withLeadIn, type LeadIn } from './lead-in.js';
+import type { Track } from './player-track.js';
 import { forSpeech, speechPieces } from './speech.js';
 import { loadVoice, loadWavEncoder } from './voice.js';
 import { m } from '#lib/i18n/index.js';
 
 type Status = 'idle' | 'loading' | 'playing' | 'paused' | 'error';
 
-const HISTORY = 30;
-const STORAGE_KEY = 'metafeed.player';
+/** A row of the list the player plays. */
+export type PlaylistItem = { track: Track; listened: boolean };
+
+type Bookmark = { version: number; piece: number };
+
+function bookmark(key: string, value?: Bookmark | null): Bookmark | null {
+	try {
+		const storage = globalThis.window?.localStorage;
+		if (!storage) return null;
+		const storageKey = `metafeed:playback:${key}`;
+		if (value === undefined) return JSON.parse(storage.getItem(storageKey) ?? 'null');
+		if (value === null) storage.removeItem(storageKey);
+		else storage.setItem(storageKey, JSON.stringify(value));
+	} catch {
+		// Storage can be unavailable in the browser.
+	}
+	return null;
+}
 
 /**
  * A track turned into sound: the text fetched, then written by the voice
@@ -41,18 +58,22 @@ class Rendering {
 	hooks: { ontext?: () => void; onprogress?: (share: number | null) => void } = {};
 
 	sampleRate = 0;
+	firstPiece = 0;
+	totalPieces = 0;
+	version = 0;
 
 	#abort = new AbortController();
 	#pieces: Float32Array[] = [];
 	#error: unknown;
 	#wake: (() => void) | undefined;
 
-	constructor(track: Track) {
+	/** `leadIn`: what plays before the voice (see lead-in.ts). */
+	constructor(track: Track, leadIn: LeadIn = 'start', restart = false) {
 		this.key = track.key;
-		this.done = this.#render(track);
+		this.done = this.#render(track, leadIn, restart);
 	}
 
-	async #render(track: Track) {
+	async #render(track: Track, leadIn: LeadIn, restart: boolean) {
 		const signal = this.#abort.signal;
 		try {
 			const text = await track.text(signal);
@@ -65,11 +86,17 @@ class Rendering {
 			this.hooks.onprogress?.(null);
 			this.sampleRate = tts.sampleRate;
 			const pieces = speechPieces(forSpeech(text));
-			for (const piece of pieces) {
+			this.totalPieces = pieces.length;
+			for (let i = 0; i < text.length; i++) this.version = (Math.imul(this.version, 31) + text.charCodeAt(i)) | 0;
+			const saved = restart ? null : bookmark(this.key);
+			if (saved?.version === this.version && Number.isInteger(saved.piece) && saved.piece > 0 && saved.piece < pieces.length) {
+				this.firstPiece = saved.piece;
+			}
+			for (const piece of pieces.slice(this.firstPiece)) {
 				signal.throwIfAborted();
 				const pcm = await tts.synth(piece, { signal });
 				signal.throwIfAborted();
-				this.#pieces.push(pcm);
+				this.#pieces.push(this.#pieces.length ? pcm : withLeadIn(pcm, tts.sampleRate, leadIn));
 				this.#notify();
 			}
 		} catch (error) {
@@ -107,7 +134,7 @@ class Rendering {
 const END_SLACK = 0.3;
 
 /** A track in the stream: where it starts, and ends once all written. */
-type Segment = { track: Track; rendering: Rendering; start: number; end: number | null; cancelled: boolean };
+type Segment = { track: Track; rendering: Rendering; start: number; end: number | null; pieceEnds: number[]; cancelled: boolean };
 
 // Resolves when `audio` finishes the file it plays; rejects if the file
 // cannot be played, or on abort.
@@ -127,10 +154,46 @@ class Player {
 	progress = $state<number | null>(null);
 	error = $state('');
 	current = $state<Track | null>(null);
-	queue = $state<Track[]>([]);
-	history = $state<Track[]>([]);
-	#currentPosition = $state(0);
+	position = $state<number | null>(null);
+	#completed = $state<ReadonlySet<string>>(new Set());
 
+	isListened(key: string) {
+		return this.#completed.has(key);
+	}
+
+	resetCompletion(key: string) {
+		if (!this.#completed.has(key)) return;
+		const completed = new Set(this.#completed);
+		completed.delete(key);
+		this.#completed = completed;
+	}
+
+	#savedPiece = -1;
+	#filePiece = 0;
+
+	#position(rendering: Rendering, index: number, fraction: number) {
+		if (!rendering.totalPieces) return;
+		const piece = index + rendering.firstPiece;
+		this.position = (piece + Math.max(0, Math.min(1, fraction))) / rendering.totalPieces;
+		if (this.#savedPiece === piece) return;
+		this.#savedPiece = piece;
+		bookmark(rendering.key, { version: rendering.version, piece });
+	}
+
+	#complete(track: Track) {
+		bookmark(track.key, null);
+		this.#completed = new Set([...this.#completed, track.key]);
+		track.oncomplete?.();
+	}
+
+	// The list played (the queue); `playlistChanged` says when it changes.
+	#source: () => PlaylistItem[] = () => [];
+	// The current track is not in the list (started from a page): no next.
+	#solo = false;
+	// Where the current track was in the list, if it leaves it (archived).
+	#lastIndex = -1;
+	// Failed while prepared ahead: skipped until something is started again.
+	#skipped = new Set<string>();
 	// Waiting for the current track's text (a summary may still be written).
 	#fetching = $state(false);
 	#abort: AbortController | undefined;
@@ -146,51 +209,20 @@ class Player {
 	#rendering: Rendering | undefined;
 	#upcoming: Rendering | undefined;
 
-	constructor() {
-		if (typeof window === 'undefined') return;
-		this.#restore();
-		// Kept at every change of what plays, of the queue and of the history.
-		$effect.root(() => {
-			$effect(() => {
-				const saved = savePlaylist(this.current, this.queue, this.#currentPosition, this.history);
-				try {
-					localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
-				} catch {
-					// Private mode or full: it just is not kept.
-				}
-			});
-		});
+	/** The list to play, read again at every `playlistChanged`. */
+	use(source: () => PlaylistItem[]) {
+		this.#source = source;
 	}
 
-	// After a reload: the same tracks, stopped (▶ starts the current one again).
-	#restore() {
-		try {
-			const saved = restorePlaylist(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}'));
-			this.current = saved.current;
-			this.queue = saved.queue;
-			this.history = saved.history.slice(-HISTORY);
-			this.#currentPosition = saved.currentPosition;
-		} catch {
-			// Nothing kept, or unreadable: an empty player.
-		}
+	/** The list changed (order, added, removed, listened): the next track may be another. */
+	playlistChanged() {
+		this.#queueChanged();
 		this.#updateSession();
-	}
-
-	/** Where the playing track sits among the pending tracks in the queue panel. */
-	get queueRows() {
-		if (!this.current) return this.queue;
-		const position = this.#currentPosition;
-		return [...this.queue.slice(0, position), this.current, ...this.queue.slice(position)];
 	}
 
 	/** Something is being read (or prepared, or paused). */
 	get active() {
 		return this.status === 'loading' || this.status === 'playing' || this.status === 'paused';
-	}
-
-	/** The player bar is shown: something is loaded or waiting in the queue. */
-	get visible() {
-		return Boolean(this.current) || this.queue.length > 0;
 	}
 
 	/** Whether `key` is the track loaded now (playing, paused, loading or failed). */
@@ -206,19 +238,62 @@ class Player {
 		return this.progress === null ? m.player.preparingVoice : m.player.downloading(Math.round(this.progress * 100));
 	}
 
-	isQueued(key: string) {
-		return this.queue.some((t) => t.key === key);
+	/** What ▶ starts with nothing loaded: the first unplayed entry. */
+	get first(): Track | null {
+		const items = this.#source();
+		return items.find((item) => !item.listened)?.track ?? null;
+	}
+
+	get queueComplete() {
+		const items = this.#source();
+		return items.length > 0 && items.every((item) => item.listened);
+	}
+
+	replayQueue() {
+		const items = this.#source();
+		if (!items.length) return;
+		const completed = new Set(this.#completed);
+		for (const { track } of items) {
+			completed.delete(track.key);
+			bookmark(track.key, null);
+		}
+		this.#completed = completed;
+		return this.start(items[0].track);
+	}
+
+	// Where what follows the current track starts in the list: right after it,
+	// or where it was if it left the list (archived while playing).
+	#after(items: PlaylistItem[]) {
+		const key = this.current?.key;
+		const index = key ? items.findIndex((item) => item.track.key === key) : -1;
+		return index === -1 ? Math.max(0, this.#lastIndex) : index + 1;
+	}
+
+	/** What plays after the current one: the next not listened to yet. */
+	get #next(): Track | null {
+		if (this.#solo || !this.current) return null;
+		const items = this.#source();
+		const from = this.#after(items);
+		const next = items.find(
+			(item, i) => i >= from && !item.listened && !this.#skipped.has(item.track.key) && item.track.key !== this.current?.key
+		);
+		return next?.track ?? null;
+	}
+
+	/** Whether a next track exists (⏭). */
+	get hasNext() {
+		return this.#next !== null;
 	}
 
 	// ---- what plays
 
-	/** Reads `track` now; what was playing goes to the history, the queue stays. */
+	/** Reads `track` now: from the queue if it is there, else alone. */
 	start(track: Track) {
-		if (this.current && this.current.key !== track.key) this.#remember(this.current);
-		if (this.current?.key !== track.key) {
-			this.#currentPosition = Math.max(0, this.queue.findIndex((t) => t.key === track.key));
-		}
-		this.queue = this.queue.filter((t) => t.key !== track.key);
+		const items = this.#source();
+		const index = items.findIndex((item) => item.track.key === track.key);
+		this.#solo = index === -1;
+		this.#lastIndex = index;
+		this.#skipped.clear();
 		return this.#load(track);
 	}
 
@@ -227,31 +302,24 @@ class Player {
 		if (this.status === 'playing') return this.pause();
 		if (this.status === 'paused') return this.resume();
 		if (this.current) return this.#load(this.current);
-		this.next();
+		const first = this.first;
+		if (first) void this.start(first);
 	}
 
 	/** The next in the queue, or the end. */
 	next() {
-		const [track, ...rest] = this.queue;
-		if (this.current) this.#remember(this.current);
-		this.queue = rest;
-		this.#currentPosition = 0;
+		const track = this.#next;
 		if (track) void this.#load(track);
 		else this.#end();
 	}
 
-	/** The previous one; with no history, the current one from the start. */
+	/** The previous one in the queue; at the top (or alone), the current one from the start. */
 	previous() {
-		const track = this.history.at(-1);
-		if (!track) {
-			if (this.current) void this.#load(this.current);
-			return;
-		}
-		this.history = this.history.slice(0, -1);
-		this.queue = this.queue.filter((t) => t.key !== track.key);
-		if (this.current && this.current.key !== track.key) this.queue = [this.current, ...this.queue];
-		this.#currentPosition = 0;
-		void this.#load(track);
+		const items = this.#source();
+		// The one before what follows the current track, the current one excluded.
+		const before = this.#solo ? -1 : this.#after(items) - 1 - (this.#inList(items) ? 1 : 0);
+		const track = before >= 0 ? items[before].track : this.current;
+		if (track) void this.#load(track, true);
 	}
 
 	async pause() {
@@ -275,94 +343,43 @@ class Player {
 		this.#upcoming?.cancel();
 		this.#upcoming = undefined;
 		this.current = null;
-		this.#currentPosition = 0;
+		this.#solo = false;
+		this.#lastIndex = -1;
 		this.status = 'idle';
 		this.#playbackState('none');
-	}
-
-	/** Stops and empties everything. */
-	clear() {
-		this.queue = [];
-		this.history = [];
-		this.stop();
 		this.#updateSession();
-	}
-
-	// ---- the queue
-
-	/** Adds `track` at the end of the queue (nothing starts). */
-	enqueue(track: Track) {
-		this.enqueueAll([track]);
-	}
-
-	/** Appends the tracks in order, ignoring the current track and duplicates. */
-	enqueueAll(tracks: Track[]) {
-		const keys = new Set(this.queue.map((track) => track.key));
-		if (this.current) keys.add(this.current.key);
-		const added: Track[] = [];
-		for (const track of tracks) {
-			if (keys.has(track.key)) continue;
-			keys.add(track.key);
-			added.push(track);
-		}
-		if (added.length) {
-			this.queue = [...this.queue, ...added];
-			this.#updateSession();
-			this.#queueChanged();
-		}
-		return added.length;
-	}
-
-	dequeue(key: string) {
-		this.#removeQueued(key);
-		this.#updateSession();
-		this.#queueChanged();
-	}
-
-	/** Moves a pending track between positions in the queue panel. */
-	move(from: number, to: number) {
-		const rows = [...this.queueRows];
-		if (!rows[from] || !rows[to] || from === to || this.isCurrent(rows[from].key)) return;
-		const [track] = rows.splice(from, 1);
-		rows.splice(to, 0, track);
-		if (this.current) {
-			this.#currentPosition = rows.findIndex((row) => row.key === this.current?.key);
-			rows.splice(this.#currentPosition, 1);
-		}
-		this.queue = rows;
-		this.#queueChanged();
 	}
 
 	// ---- inside
 
-	#removeQueued(key: string) {
-		const index = this.queue.findIndex((t) => t.key === key);
-		if (index === -1) return;
-		if (index < this.#currentPosition) this.#currentPosition--;
-		this.queue = this.queue.filter((t) => t.key !== key);
-	}
-
-	#remember(track: Track) {
-		this.history = [...this.history.filter((t) => t.key !== track.key), track].slice(-HISTORY);
-	}
-
 	#end() {
 		this.stop();
-		this.#updateSession();
 	}
 
-	async #load(track: Track) {
+	#inList(items: PlaylistItem[]) {
+		return items.some((item) => item.track.key === this.current?.key);
+	}
+
+	// Where the current track is in the list, for when it leaves it.
+	#remember() {
+		if (this.#solo) return;
+		const index = this.#source().findIndex((item) => item.track.key === this.current?.key);
+		if (index !== -1) this.#lastIndex = index;
+	}
+
+	async #load(track: Track, restart = false) {
 		// Its sound may be ready already: prepared, or appended ahead in the stream.
-		const ready = [this.#upcoming, ...this.#segments.map((s) => s.rendering)].find((r) => r?.key === track.key);
+		const ready = restart ? undefined : [this.#upcoming, ...this.#segments.map((s) => s.rendering)].find((r) => r?.key === track.key);
 		this.#halt(ready);
 		if (this.#upcoming !== ready) this.#upcoming?.cancel();
 		this.#upcoming = undefined;
 		const run = this.#run;
 		this.current = track;
+		this.#remember();
 		Object.assign(this, { error: '', status: 'loading' });
 		const abort = (this.#abort = new AbortController());
 
-		const rendering = ready ?? new Rendering(track);
+		const rendering = ready ?? new Rendering(track, 'start', restart);
 		this.#rendering = rendering;
 		rendering.hooks = {
 			ontext: () => run === this.#run && (this.#fetching = false),
@@ -378,7 +395,7 @@ class Player {
 			console.error(error);
 			// A failed one with more in the queue is skipped; otherwise it stays,
 			// with the error, to retry.
-			if (this.queue.length) return this.next();
+			if (this.#next) return this.next();
 			this.#halt();
 			this.status = 'error';
 			this.error = error instanceof Error ? error.message : String(error);
@@ -389,7 +406,12 @@ class Player {
 	#element() {
 		if (this.#audio) return this.#audio;
 		const audio = (this.#audio = new Audio());
-		for (const type of ['timeupdate', 'waiting']) audio.addEventListener(type, () => this.#follow());
+		for (const type of ['timeupdate', 'waiting', 'ended']) audio.addEventListener(type, () => {
+			if (this.#stream) this.#follow();
+			else if (this.#rendering && Number.isFinite(audio.duration) && audio.duration > 0) {
+				this.#position(this.#rendering, this.#filePiece, audio.currentTime / audio.duration);
+			}
+		});
 		audio.addEventListener('error', () => {
 			// A broken stream is not used again: the next play makes a new one.
 			if (this.#stream) this.#stream = undefined;
@@ -421,7 +443,7 @@ class Player {
 		const at = audio.currentTime;
 		await this.#stream.cut(at);
 		if (run !== this.#run) return;
-		const segment: Segment = { track, rendering, start: at, end: null, cancelled: false };
+		const segment: Segment = { track, rendering, start: at, end: null, pieceEnds: [], cancelled: false };
 		this.#segments = [segment];
 		await this.#feed(segment, run, () => this.#play(audio, track));
 		this.#lookAhead(run);
@@ -437,6 +459,7 @@ class Player {
 			if (!pcm) break;
 			await stream.append(pcm, segment.rendering.sampleRate);
 			if (!live()) return;
+			segment.pieceEnds.push(stream.end);
 			if (i === 0) await onfirst?.();
 		}
 		await stream.seal();
@@ -447,10 +470,11 @@ class Player {
 	// after it, so the playback goes on by itself (with the screen off too).
 	#lookAhead(run: number) {
 		const [current, ahead] = this.#segments;
-		const track = this.queue[0];
+		const track = this.#next;
 		if (run !== this.#run || this.#lookingAhead || !current || current.end === null || ahead || !track) return;
 		this.#lookingAhead = true;
-		const segment: Segment = { track, rendering: new Rendering(track), start: current.end, end: null, cancelled: false };
+		const rendering = new Rendering(track, 'between');
+		const segment: Segment = { track, rendering, start: current.end, end: null, pieceEnds: [], cancelled: false };
 		this.#segments.push(segment);
 		this.#feed(segment, run)
 			.catch((error) => {
@@ -458,7 +482,7 @@ class Player {
 				// Skipped, as a failed track is when more follow.
 				console.error(error);
 				this.#dropAhead();
-				this.#removeQueued(track.key);
+				this.#skipped.add(track.key);
 			})
 			.finally(() => {
 				this.#lookingAhead = false;
@@ -480,7 +504,7 @@ class Player {
 	#queueChanged() {
 		if (!streamSupported()) return this.#prepare();
 		const ahead = this.#segments[1];
-		if (ahead && ahead.track.key !== this.queue[0]?.key) this.#dropAhead();
+		if (ahead && ahead.track.key !== this.#next?.key) this.#dropAhead();
 		this.#lookAhead(this.#run);
 	}
 
@@ -492,27 +516,37 @@ class Player {
 		if (!audio || !this.#stream || !current) return;
 		const at = audio.currentTime;
 		if (ahead && at > ahead.start + 0.05) {
-			this.#remember(current.track);
+			this.#complete(current.track);
+			this.#savedPiece = -1;
+			this.position = null;
 			this.#segments = [ahead];
 			this.current = ahead.track;
-			this.queue = this.queue.filter((t) => t.key !== ahead.track.key);
-			this.#currentPosition = 0;
+			this.#remember();
 			this.#rendering = ahead.rendering;
 			ahead.track.onstart?.();
 			this.#updateSession();
 			void this.#stream.trim(ahead.start - 1).catch(() => {});
 			this.#lookAhead(this.#run);
-		} else if (!ahead && !this.queue.length && current.end !== null && at >= current.end - END_SLACK) {
-			this.#remember(current.track);
+		} else if (!ahead && !this.#next && current.end !== null && at >= current.end - END_SLACK) {
+			this.#complete(current.track);
+			this.position = null;
 			this.#segments = [];
 			this.#rendering = undefined;
 			audio.pause();
 			this.current = null;
-			this.#currentPosition = 0;
+			this.#solo = false;
+			this.#lastIndex = -1;
 			this.status = 'idle';
 			this.#playbackState('none');
 			this.#updateSession();
 		}
+		const segment = this.#segments[0];
+		if (!segment) return;
+		const index = segment.pieceEnds.findIndex((end) => end > at);
+		if (index === -1) return;
+		const start = segment.pieceEnds[index - 1] ?? segment.start;
+		const duration = segment.pieceEnds[index] - start;
+		if (duration > 0) this.#position(segment.rendering, index, (at - start) / duration);
 	}
 
 	// ---- without the stream: one WAV file per piece, in a row
@@ -527,21 +561,24 @@ class Player {
 			const url = URL.createObjectURL(encodeWav(pcm, rendering.sampleRate));
 			this.#urls.push(url);
 			audio.src = url;
+			this.#filePiece = i;
+			this.#position(rendering, i, 0);
 			await this.#play(audio, track);
 			await ended(audio, signal);
 		}
 		if (run !== this.#run) return;
+		this.#complete(track);
 		this.next();
 	}
 
 	// The first in the queue starts being written, once the current one is
 	// done (one at a time: the voice is one), so it plays without a wait.
 	#prepare() {
-		const next = this.queue[0];
+		const next = this.#next;
 		if (this.#upcoming && this.#upcoming.key === next?.key) return;
 		this.#upcoming?.cancel();
 		this.#upcoming = undefined;
-		if (next && this.#rendering?.finished) this.#upcoming = new Rendering(next);
+		if (next && this.#rendering?.finished) this.#upcoming = new Rendering(next, 'between');
 	}
 
 	// Stops what is playing now (keeping `keep`, a sound to reuse), nothing
@@ -567,6 +604,8 @@ class Player {
 			}
 		}
 		this.progress = null;
+		this.position = null;
+		this.#savedPiece = -1;
 	}
 
 	// Lock screen: title and the buttons that make sense now.
@@ -577,7 +616,7 @@ class Player {
 		session.setActionHandler('play', () => void this.toggle());
 		session.setActionHandler('pause', () => void this.pause());
 		session.setActionHandler('stop', () => this.stop());
-		session.setActionHandler('nexttrack', this.queue.length ? () => this.next() : null);
+		session.setActionHandler('nexttrack', this.#next ? () => this.next() : null);
 		session.setActionHandler('previoustrack', this.current ? () => this.previous() : null);
 	}
 

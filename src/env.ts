@@ -41,10 +41,10 @@ export const variables = defineEnvVars({
 		schema: (value) => value ?? ''
 	},
 	RECAP_TIMES: {
-		description: 'Local times (HH:MM, comma separated) when the recap is refreshed, if new articles arrived',
+		description: 'Local times (HH:MM, comma separated) when the recap is refreshed',
 		schema: (value) => {
 			if (value && !/^\d{2}:\d{2}(,\d{2}:\d{2})*$/.test(value)) throw new Error('expected HH:MM,HH:MM,…');
-			return value || '08:00,12:00,16:00,20:00';
+			return value || '00:00,06:00,12:00,18:00';
 		}
 	},
 	RETENTION_DAYS: {

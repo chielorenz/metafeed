@@ -30,15 +30,23 @@ export async function runJobs() {
 		const db = getDb();
 		for (let job = claim(db); job; job = claim(db)) {
 			const handler = handlers.get(job.type);
+			let payload: unknown;
 			try {
 				if (!handler) throw new Error(`Unknown job type: ${job.type}`);
-				await handler.run(JSON.parse(job.payload));
+				payload = JSON.parse(job.payload);
+				await handler.run(payload);
 				complete(db, job.id);
 			} catch (error) {
 				const message = error instanceof Error ? error.message : String(error);
 				console.error(`job ${job.id} (${job.type}) attempt ${job.attempts}: ${message}`);
 				failed(db, job, message);
-				if (job.attempts >= MAX_ATTEMPTS) handler?.giveUp?.(JSON.parse(job.payload), message);
+				if (job.attempts >= MAX_ATTEMPTS && payload !== undefined && handler?.giveUp) {
+					try {
+						handler.giveUp(payload, message);
+					} catch (error) {
+						console.error(`job ${job.id} (${job.type}) failure callback:`, error);
+					}
+				}
 			}
 		}
 	} finally {

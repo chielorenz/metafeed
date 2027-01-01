@@ -3,7 +3,7 @@ import { parseIds, parseListQuery } from '#lib/articles.js';
 import { getArticleItems, listArticles } from '#lib/server/articles.js';
 import type { RequestHandler } from './$types';
 
-// GET /api/articles?status=&q=&source=&before=<cursor.at>&beforeId=<cursor.id>
+// GET /api/articles?status=&q=&source=&summary=&before=<cursor.at>&beforeId=<cursor.id>
 // (the cursor is the `next` of the previous page)
 // GET /api/articles?ids=1,2,3  →  {"articles": [...]}: those articles now (the
 // list checks the summaries being written)

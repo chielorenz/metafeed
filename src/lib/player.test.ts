@@ -1,119 +1,87 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 // No audio in tests: the voice never finishes loading, so a track stays
-// "loading" and only the queue logic runs.
+// "loading" and only the list logic runs.
 vi.mock('./voice.js', () => ({ loadVoice: () => new Promise(() => {}) }));
 
 const { player } = await import('./player.svelte.js');
-const { restorePlaylist, restoreTracks, savePlaylist, saveTracks, summaryTrack, textTrack } =
-	await import('./player-track.js');
-type Track = Parameters<typeof player.enqueue>[0];
+const { summaryTrack } = await import('./player-track.js');
+type Track = NonNullable<typeof player.current>;
 
 const track = (key: string): Track => ({ key, title: key, href: `/articles/${key}`, text: async () => key });
-const keys = (tracks: Track[]) => tracks.map((t) => t.key);
 
-beforeEach(() => player.clear());
+// The list the player plays (the queue, in the app): keys, "*" when listened.
+let list: { track: Track; listened: boolean }[] = [];
+player.use(() => list);
+function queue(...keys: string[]) {
+	list = keys.map((key) => ({ track: track(key.replace('*', '')), listened: key.endsWith('*') }));
+	player.playlistChanged();
+}
 
-test('queuing with nothing playing shows the player without starting it', () => {
-	player.enqueue(track('a'));
-	player.enqueue(track('b'));
-	player.enqueue(track('a'));
-	expect(keys(player.queue)).toEqual(['a', 'b']);
+beforeEach(() => {
+	player.stop();
+	queue();
+});
+
+test('▶ with nothing loaded starts from the first not listened to yet', () => {
+	queue('a*', 'b', 'c');
 	expect(player.current).toBeNull();
-	expect(player.visible).toBe(true);
-
 	void player.toggle();
-	expect(player.current?.key).toBe('a');
+	expect(player.current?.key).toBe('b');
 	expect(player.status).toBe('loading');
-	expect(keys(player.queue)).toEqual(['b']);
 });
 
-test('next and previous move through history, current and queue', () => {
-	void player.start(track('a'));
-	player.enqueue(track('b'));
-	player.enqueue(track('c'));
+test('a completed queue waits for an explicit replay', () => {
+	queue('a*', 'b*');
+	expect(player.queueComplete).toBe(true);
+	void player.toggle();
+	expect(player.current).toBeNull();
+	void player.replayQueue();
+	expect(player.current?.key).toBe('a');
+});
 
+test('next skips the listened ones, previous goes back one row', () => {
+	queue('a', 'b*', 'c', 'd');
+	void player.start(list[0].track);
 	player.next();
+	expect(player.current?.key).toBe('c');
+	player.previous();
 	expect(player.current?.key).toBe('b');
-	expect(keys(player.history)).toEqual(['a']);
-	expect(keys(player.queue)).toEqual(['c']);
-
+	// At the top: the same one again.
+	player.previous();
 	player.previous();
 	expect(player.current?.key).toBe('a');
-	expect(keys(player.history)).toEqual([]);
-	expect(keys(player.queue)).toEqual(['b', 'c']);
-
-	// No history: the same one again.
 	player.previous();
 	expect(player.current?.key).toBe('a');
 });
 
-test('playing one now keeps the queue and takes it out of it', () => {
-	void player.start(track('a'));
-	player.enqueue(track('b'));
-	player.enqueue(track('c'));
-	void player.start(track('c'));
-	expect(player.current?.key).toBe('c');
-	expect(keys(player.queue)).toEqual(['b']);
-	expect(keys(player.history)).toEqual(['a']);
-});
-
-test('playing a queued track marks its original row and preserves the pending order', () => {
-	player.enqueueAll(['a', 'b', 'c', 'd'].map(track));
-	void player.start(track('c'));
-	expect(player.current?.key).toBe('c');
-	expect(keys(player.queueRows)).toEqual(['a', 'b', 'c', 'd']);
-
-	player.dequeue('a');
-	expect(keys(player.queueRows)).toEqual(['b', 'c', 'd']);
-	player.move(2, 1);
-	expect(keys(player.queueRows)).toEqual(['b', 'd', 'c']);
-	expect(keys(player.queue)).toEqual(['b', 'd']);
-
+test('the next one follows the order of the list as it is now', () => {
+	queue('a', 'b', 'c');
+	void player.start(list[0].track);
+	queue('a', 'c', 'b');
+	expect(player.hasNext).toBe(true);
 	player.next();
-	expect(player.current?.key).toBe('b');
-	expect(keys(player.queueRows)).toEqual(['b', 'd']);
+	expect(player.current?.key).toBe('c');
 });
 
-test('the queue can be reordered and edited', () => {
-	['a', 'b', 'c'].forEach((k) => player.enqueue(track(k)));
-	player.move(2, 0);
-	expect(keys(player.queue)).toEqual(['c', 'a', 'b']);
-	player.move(0, -1);
-	player.move(2, 3);
-	expect(keys(player.queue)).toEqual(['c', 'a', 'b']);
-	player.dequeue('a');
-	expect(keys(player.queue)).toEqual(['c', 'b']);
+test('the current one leaving the list (archived): the next is the one after it', () => {
+	queue('a', 'b', 'c');
+	void player.start(list[1].track);
+	queue('a', 'c');
+	player.next();
+	expect(player.current?.key).toBe('c');
 });
 
-test('adding summaries in bulk appends them in order and keeps playback and the existing queue', () => {
-	void player.start(track('a'));
-	player.enqueue(track('recap'));
-	const summaries = ['b', 'a', 'c', 'b', 'd'].map(track);
-	expect(player.enqueueAll(summaries)).toBe(3);
-	expect(player.current?.key).toBe('a');
-	expect(keys(player.queue)).toEqual(['recap', 'b', 'c', 'd']);
-	expect(player.enqueueAll(summaries)).toBe(0);
-	expect(keys(player.queue)).toEqual(['recap', 'b', 'c', 'd']);
-});
+test('a track not in the list plays alone; after the last one the player stops', () => {
+	queue('a');
+	void player.start(track('solo'));
+	expect(player.hasNext).toBe(false);
+	player.next();
+	expect([player.current, player.status]).toEqual([null, 'idle']);
 
-test('previously stored feed playlist tracks can still be restored', () => {
-	const summary = summaryTrack({ id: 8, title: 'Otto' });
-	const saved = { ...saveTracks([summary])[0], fromFeed: true };
-	expect(restoreTracks([saved])[0]).toMatchObject({ key: summary.key, title: summary.title });
-});
-
-test('after the last one the player stops; clear empties everything', () => {
-	void player.start(track('a'));
+	void player.start(list[0].track);
 	player.next();
 	expect(player.current).toBeNull();
-	expect(player.status).toBe('idle');
-	expect(keys(player.history)).toEqual(['a']);
-
-	player.enqueue(track('b'));
-	player.clear();
-	expect(player.visible).toBe(false);
-	expect(player.history).toEqual([]);
 });
 
 describe('a summary track', () => {
@@ -154,10 +122,8 @@ describe('a summary track', () => {
 		await expect(summaryTrack({ id: 8, title: 'Otto' }).text(abort.signal)).rejects.toThrow('not available');
 	});
 
-	test('same key as from the page, so it is queued once', () => {
-		player.enqueue(summaryTrack({ id: 7, title: 'Sette' }));
-		player.enqueue(summaryTrack({ id: 7, title: 'Sette' }));
-		expect(keys(player.queue)).toEqual(['/articles/7']);
+	test('its key is the article page, as the queue entry', () => {
+		expect(summaryTrack({ id: 7, title: 'Sette' }).key).toBe('/articles/7');
 	});
 
 	test('a summary still pending after the deadline fails with a useful message', async () => {
@@ -168,39 +134,4 @@ describe('a summary track', () => {
 		await vi.advanceTimersByTimeAsync(10 * 60_000);
 		await failed;
 	});
-});
-
-test('restoring the playlist preserves the current row and removes duplicate keys from old storage', () => {
-	const [a, b, c] = [1, 2, 3].map((id) => summaryTrack({ id, title: String(id) }));
-	const saved = savePlaylist(b, [track('solo-in-memoria'), a, c], 2, []);
-	expect(saved.currentPosition).toBe(1);
-	expect(restorePlaylist(saved).currentPosition).toBe(1);
-	expect(restorePlaylist({ ...saved, currentPosition: undefined }).currentPosition).toBe(0);
-
-	const old = restorePlaylist({ ...saved, currentPosition: 4, queue: [null, ...saveTracks([b, a, a, c])] });
-	expect(old.current?.key).toBe(b.key);
-	expect(keys(old.queue)).toEqual([a.key, c.key]);
-	expect(old.currentPosition).toBe(1);
-});
-
-test('kept across reloads: summaries and texts, not the tracks that cannot be made again', async () => {
-	const tracks = [
-		summaryTrack({ id: 7, title: 'Sette' }),
-		textTrack({ key: 'recap', title: 'Recap', href: '/recap', text: 'The recap' }),
-		track('solo-in-memoria')
-	];
-	const saved = JSON.parse(JSON.stringify(saveTracks(tracks)));
-	expect(saved).toEqual([
-		{ key: '/articles/7', title: 'Sette', href: '/articles/7', source: { article: 7 } },
-		{ key: 'recap', title: 'Recap', href: '/recap', source: { text: 'The recap' } }
-	]);
-
-	const restored = restoreTracks(saved);
-	expect(keys(restored)).toEqual(['/articles/7', 'recap']);
-	expect(await restored[1].text(new AbortController().signal)).toBe('The recap');
-	expect(restored[0].onstart).toBeTypeOf('function');
-
-	// Anything else is dropped.
-	expect(restoreTracks(null)).toEqual([]);
-	expect(restoreTracks([{ key: 'a' }, { key: 'b', title: 'B', href: '/', source: {} }, 3])).toEqual([]);
 });

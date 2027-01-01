@@ -1,11 +1,12 @@
 # Metafeed
 
-A self-hosted RSS reader for one person. An LLM summarizes the articles you pick and writes a recap of what you haven't read yet, and a voice running in the browser reads them to you.
+A self-hosted RSS reader for one person. An LLM summarizes the articles you pick and writes a recap of what's new, and a voice running in the browser reads them to you.
 
 - Feeds are RSS or Atom. Swipe (or press `e`) to archive, search the text, filter by source. Press `?` on desktop for the keyboard shortcuts.
 - A summary tells you what an article is about and whether it's worth your time.
-- The recap covers the unread articles of the last two days and picks the ones not to miss. It refreshes a few times a day.
-- Summaries and recaps can be listened to, one after the other, from a queue.
+- Swipe right to summarize an article. It stays in Feed and appears at the end of the listening queue once its summary is ready.
+- A recap of the unread articles, refreshed every six hours by default. You can play it directly or add it to the queue.
+- Open the queue from the mini-player. Drag tracks to reorder them, or use the archive icon or a left swipe to archive them. Finishing playback marks the item as read and keeps it in the queue. Playback continues between pages and saves your position in the browser.
 - It installs as an app on Android, and Claude or ChatGPT can read your articles over MCP.
 
 There are no user accounts: you log in with a token. The app is in English or Italian, set once per installation.
@@ -119,7 +120,7 @@ All variables are listed with a short explanation in [`.env.example`](.env.examp
 | Variable | Default | |
 |---|---|---|
 | `TZ` | `UTC` | time zone for recap times and dates |
-| `RECAP_TIMES` | `08:00,12:00,16:00,20:00` | when the recap refreshes, if there's something new |
+| `RECAP_TIMES` | `00:00,06:00,12:00,18:00` | local times when the recap is refreshed |
 | `RETENTION_DAYS` | `90` | archived articles older than this are deleted |
 | `LLM_PROVIDER` | `claude` | `claude` or `codex`, the one tried first |
 | `CLAUDE_MODEL` | `sonnet` | |

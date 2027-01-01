@@ -4,7 +4,7 @@ import { getDb } from '#lib/server/db.js';
 import { addArticle, addSource } from '#lib/server/test-data.js';
 import { load } from './+page.server.js';
 
-const open = (id: number) => load({ params: { id: String(id) } } as Parameters<typeof load>[0]);
+const open = (id: number) => load({ depends: () => {}, params: { id: String(id) } } as Parameters<typeof load>[0]);
 
 test('opening the page reads the article only once its summary is there', () => {
 	const source = addSource();
